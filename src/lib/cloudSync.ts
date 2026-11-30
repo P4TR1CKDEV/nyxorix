@@ -9,9 +9,12 @@ import { api } from "./tauri";
 let syncDebounce: ReturnType<typeof setTimeout> | null = null;
 
 function formatSyncError(err: unknown): string {
-  const msg = String(err);
+  const msg = err instanceof Error ? err.message : String(err).replace(/^Error:\s*/i, "");
   if (msg.includes("(404)") || msg.includes("PGRST205") || msg.includes("Could not find the table")) {
     return "Cloud tables not created yet — run supabase/schema.sql in Supabase SQL Editor.";
+  }
+  if (msg.includes("PGRST303") || msg.includes("JWT expired") || msg.includes("(401)")) {
+    return "Session expired — please sign in again to sync.";
   }
   return msg;
 }

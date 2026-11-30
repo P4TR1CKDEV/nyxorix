@@ -89,55 +89,103 @@ export function saveSession(s: SbSession | null) {
   else localStorage.setItem(SESSION_KEY, JSON.stringify(s));
 }
 
+let refreshInFlight: Promise<SbSession | null> | null = null;
+
+function jwtExpiredOrSoon(token: string, bufferSec = 60): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number };
+    if (typeof payload.exp === "number") {
+      return Date.now() >= (payload.exp - bufferSec) * 1000;
+    }
+  } catch { /* ignore */ }
+  return false;
+}
+
 async function sbFetch(path: string, init: RequestInit = {}, useAuth = true): Promise<Response> {
   const { url, anonKey } = getSupabaseConfig();
   if (!url || !anonKey) throw new Error("Supabase is not configured");
-  const headers = new Headers(init.headers);
-  headers.set("apikey", anonKey);
-  if (!headers.has("Content-Type") && init.body) headers.set("Content-Type", "application/json");
-  if (useAuth) {
-    const s = await ensureValidSession();
-    if (s?.accessToken) headers.set("Authorization", `Bearer ${s.accessToken}`);
+  const buildHeaders = (token?: string) => {
+    const h = new Headers(init.headers);
+    h.set("apikey", anonKey);
+    if (!h.has("Content-Type") && init.body) h.set("Content-Type", "application/json");
+    if (useAuth && token) h.set("Authorization", `Bearer ${token}`);
+    return h;
+  };
+  let s = useAuth ? await ensureValidSession() : null;
+  let res = await fetch(`${url}${path}`, { ...init, headers: buildHeaders(s?.accessToken) });
+  // Auto-refresh & retry once if PostgREST/GoTrue rejects an expired or rotated JWT
+  if (useAuth && res.status === 401) {
+    s = await ensureValidSession(true);
+    if (s?.accessToken) {
+      res = await fetch(`${url}${path}`, { ...init, headers: buildHeaders(s.accessToken) });
+    }
   }
-  return fetch(`${url}${path}`, { ...init, headers });
+  return res;
 }
 
-export async function ensureValidSession(): Promise<SbSession | null> {
+export async function ensureValidSession(force = false): Promise<SbSession | null> {
   const s = loadSession();
   if (!s) return null;
-  if (Date.now() < s.expiresAt - 60_000) return s;
-  const { url, anonKey } = getSupabaseConfig();
-  if (!url || !anonKey || !s.refreshToken) return s;
-  try {
-    const r = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
-      method: "POST",
-      headers: { apikey: anonKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: s.refreshToken }),
-    });
-    if (!r.ok) return s;
-    const j = (await r.json()) as {
-      access_token: string;
-      refresh_token: string;
-      expires_in?: number;
-      user?: { id: string; email?: string; user_metadata?: { username?: string; display_name?: string; avatar_url?: string | null } };
-    };
-    const next: SbSession = {
-      accessToken: j.access_token,
-      refreshToken: j.refresh_token || s.refreshToken,
-      expiresAt: Date.now() + (j.expires_in ?? 3600) * 1000,
-      user: {
-        id: j.user?.id ?? s.user.id,
-        email: j.user?.email ?? s.user.email,
-        username: j.user?.user_metadata?.username ?? s.user.username,
-        displayName: j.user?.user_metadata?.display_name ?? s.user.displayName,
-        avatarUrl: j.user?.user_metadata?.avatar_url ?? s.user.avatarUrl ?? null,
-      },
-    };
-    saveSession(next);
-    return next;
-  } catch {
-    return s;
-  }
+  const needsRefresh = force || Date.now() >= s.expiresAt - 60_000 || jwtExpiredOrSoon(s.accessToken, 60);
+  if (!needsRefresh) return s;
+
+  if (refreshInFlight) return refreshInFlight;
+
+  refreshInFlight = (async (): Promise<SbSession | null> => {
+    const latest = loadSession() ?? s;
+    const { url, anonKey } = getSupabaseConfig();
+    if (!url || !anonKey || !latest.refreshToken) {
+      return force ? null : latest;
+    }
+    try {
+      const r = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
+        method: "POST",
+        headers: { apikey: anonKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: latest.refreshToken }),
+      });
+      if (!r.ok) {
+        // Another tab/request might have already rotated and saved a fresh token
+        const current = loadSession();
+        if (current && current.accessToken !== latest.accessToken && !jwtExpiredOrSoon(current.accessToken, 30)) {
+          return current;
+        }
+        // Refresh token is permanently expired/revoked -> clear dead session cleanly
+        if (r.status === 400 || r.status === 401 || r.status === 403) {
+          saveSession(null);
+          return null;
+        }
+        return force ? null : latest;
+      }
+      const j = (await r.json()) as {
+        access_token: string;
+        refresh_token: string;
+        expires_in?: number;
+        user?: { id: string; email?: string; user_metadata?: { username?: string; display_name?: string; avatar_url?: string | null } };
+      };
+      const next: SbSession = {
+        accessToken: j.access_token,
+        refreshToken: j.refresh_token || latest.refreshToken,
+        expiresAt: Date.now() + (j.expires_in ?? 3600) * 1000,
+        user: {
+          id: j.user?.id ?? latest.user.id,
+          email: j.user?.email ?? latest.user.email,
+          username: j.user?.user_metadata?.username ?? latest.user.username,
+          displayName: j.user?.user_metadata?.display_name ?? latest.user.displayName,
+          avatarUrl: j.user?.user_metadata?.avatar_url ?? latest.user.avatarUrl ?? null,
+        },
+      };
+      saveSession(next);
+      return next;
+    } catch {
+      return force ? null : latest;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
 }
 
 const SYNTHETIC_DOMAIN = "users.nyxorix.app";

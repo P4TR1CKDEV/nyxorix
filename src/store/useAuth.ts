@@ -188,7 +188,8 @@ export const useAuth = create<AuthState>()(
           set({ lastSync: Date.now(), syncMsg: `Synced · ↑${r.pushed} ↓${r.pulled}` });
           onDone?.();
         } catch (e) {
-          set({ syncMsg: String(e) });
+          const msg = e instanceof Error ? e.message : String(e).replace(/^Error:\s*/i, "");
+          set({ syncMsg: msg });
         } finally {
           set({ syncing: false });
         }
