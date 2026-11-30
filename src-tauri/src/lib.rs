@@ -50,6 +50,18 @@ pub fn run() {
             app.manage(st);
             Ok(())
         })
+        .on_window_event(|window, event| {
+            #[cfg(not(target_os = "android"))]
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { .. } = event {
+                    if let Some(mini) = window.app_handle().get_webview_window("miniplayer") {
+                        let _ = mini.close();
+                    }
+                }
+            }
+            #[cfg(target_os = "android")]
+            let _ = (window, event);
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_media_server_url,
             commands::list_tracks,

@@ -2,6 +2,6 @@
   "version": "0.1.0",
   "publishedAt": "2026-11-30",
   "notes": "• Initial Nyxorix v0.1.0 release\n• Aurora Midnight Glass theme with Pop-Out Always-On-Top Mini-Player\n• Sound Booster (100%–300%) with Anti-Clipping Limiter & 10-Band EQ\n• Multi-Device Live Presence, Cross-Device Stats & Cloud Sync\n• Auto-Adaptive Smart Queue & Synced Lyrics",
-  "installerUrl": "https://player.your-domain.com/updates/Nyxorix_Setup.exe",
+  "installerUrl": "https://player.nyxorix.online/updates/Nyxorix_Setup.exe",
   "downloadUrl": "https://nyxorix.online"
 }

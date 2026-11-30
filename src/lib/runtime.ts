@@ -5,7 +5,7 @@ import { isTauri } from "./platform";
  * fetch announcements, and load public runtime configuration without embedding
  * any backend keys or secrets inside the compiled executable.
  */
-const PRIMARY_PORTAL = "https://player.your-domain.com";
+const PRIMARY_PORTAL = "https://player.nyxorix.online";
 export const FALLBACK_PORTAL = "https://your-app.pages.dev";
 
 export function apiBaseUrl(): string {

@@ -1,0 +1,95 @@
+name: Build Linux Packages (.AppImage & .deb)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag to attach Linux packages to"
+        required: true
+        default: "v0.1.0"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Tauri v2 Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            libasound2-dev \
+            fuse
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Run TypeScript check and Rust tests
+        run: |
+          npx tsc --noEmit
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Nyxorix Linux (.AppImage & .deb)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          NO_STRIP: "true"
+        run: npx tauri build --bundles deb,appimage
+
+      - name: Prepare cleanly named release assets
+        run: |
+          mkdir -p linux-release
+          APPIMG=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n 1)
+          DEB=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' | head -n 1)
+          echo "Found AppImage: $APPIMG"
+          echo "Found Deb: $DEB"
+          cp "$APPIMG" linux-release/Nyxorix_0.1.0_amd64.AppImage
+          cp "$DEB" linux-release/Nyxorix_0.1.0_amd64.deb
+          ls -lh linux-release/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nyxorix-linux-amd64
+          path: linux-release/*
+
+      - name: Attach Linux packages to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "linux-release/Nyxorix_0.1.0_amd64.AppImage#Nyxorix_0.1.0_amd64.AppImage (Linux Universal)" \
+              "linux-release/Nyxorix_0.1.0_amd64.deb#Nyxorix_0.1.0_amd64.deb (Debian / Ubuntu)" \
+              --clobber
+          else
+            echo "Release $TAG does not exist yet; skipping release upload."
+          fi

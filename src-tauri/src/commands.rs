@@ -512,7 +512,7 @@ pub fn merge_play_history(st: St, entries: Vec<PlayHistoryEntry>) -> R<usize> {
 }
 
 #[tauri::command]
-pub fn open_mini_player(app: AppHandle) -> R<()> {
+pub async fn open_mini_player(app: AppHandle) -> R<()> {
     #[cfg(not(target_os = "android"))]
     {
         if let Some(w) = app.get_webview_window("miniplayer") {
@@ -525,7 +525,7 @@ pub fn open_mini_player(app: AppHandle) -> R<()> {
         let w = tauri::WebviewWindowBuilder::new(
             &app,
             "miniplayer",
-            tauri::WebviewUrl::App("index.html?mini=1".into()),
+            tauri::WebviewUrl::App("index.html".into()),
         )
         .title("Nyxorix Mini-Player")
         .inner_size(300.0, 300.0)
@@ -534,8 +534,11 @@ pub fn open_mini_player(app: AppHandle) -> R<()> {
         .resizable(true)
         .always_on_top(true)
         .shadow(true)
+        .background_color(tauri::window::Color(7, 9, 23, 255))
         .build()
         .map_err(e)?;
+        let _ = w.set_decorations(false);
+        let _ = w.set_always_on_top(true);
         let _ = w.set_focus();
     }
     #[cfg(target_os = "android")]

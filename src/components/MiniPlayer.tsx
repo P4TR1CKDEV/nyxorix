@@ -338,7 +338,7 @@ function AdaptiveMiniSurface({
   );
 }
 
-/** Real separate OS-level Always-On-Top desktop window (`index.html?mini=1`) that floats outside the main app! */
+/** Real separate OS-level Always-On-Top desktop window ("miniplayer") that floats outside the main app! */
 export function StandaloneMiniWindow() {
   const [pinned, setPinned] = useState(true);
   const [state, setState] = useState<MiniStatePayload>({
@@ -347,17 +347,27 @@ export function StandaloneMiniWindow() {
   });
 
   useEffect(() => {
+    document.documentElement.style.background = "#070917";
+    document.body.style.background = "#070917";
     const onCtx = (e: MouseEvent) => e.preventDefault();
     window.addEventListener("contextmenu", onCtx);
     let unlisten: (() => void) | null = null;
-    void listen<MiniStatePayload>("mini-state", (ev) => setState(ev.payload)).then((fn) => {
+    let received = false;
+    void listen<MiniStatePayload>("mini-state", (ev) => {
+      received = true;
+      setState(ev.payload);
+    }).then((fn) => {
       unlisten = fn;
       void emit<MiniCmdPayload>("mini-cmd", { type: "requestState" });
     });
-    const retry = setTimeout(() => void emit<MiniCmdPayload>("mini-cmd", { type: "requestState" }), 400);
+    const t1 = setTimeout(() => { if (!received) void emit<MiniCmdPayload>("mini-cmd", { type: "requestState" }); }, 200);
+    const t2 = setTimeout(() => { if (!received) void emit<MiniCmdPayload>("mini-cmd", { type: "requestState" }); }, 700);
+    const t3 = setTimeout(() => { if (!received) void emit<MiniCmdPayload>("mini-cmd", { type: "requestState" }); }, 1500);
     return () => {
       window.removeEventListener("contextmenu", onCtx);
-      clearTimeout(retry);
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
       unlisten?.();
     };
   }, []);
@@ -365,9 +375,14 @@ export function StandaloneMiniWindow() {
   const send = (cmd: MiniCmdPayload) => void emit("mini-cmd", cmd);
 
   return (
-    <div className="h-full w-full border border-white/20 overflow-hidden">
+    <div className="h-full w-full border border-white/20 overflow-hidden bg-[#070917]">
       <AdaptiveMiniSurface
         dragRegion
+        onHeaderPointerDown={(e) => {
+          if (e.button === 0 && !(e.target as HTMLElement).closest("button")) {
+            void getCurrentWindow().startDragging().catch(() => {});
+          }
+        }}
         state={state}
         pinned={pinned}
         onTogglePin={() => {
