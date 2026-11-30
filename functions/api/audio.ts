@@ -4,6 +4,7 @@
 
 interface PagesContext {
   request: Request;
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 const CORS_BASE: Record<string, string> = {
@@ -34,11 +35,21 @@ interface CandidateStream {
   source: string;
 }
 
-function jsonErr(message: string, status = 502): Response {
-  return new Response(JSON.stringify({ error: message }), {
+function jsonResp(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
     status,
     headers: { ...CORS_BASE, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
   });
+}
+
+function jsonErr(message: string, status = 500, trace?: string[]): Response {
+  return jsonResp(trace ? { error: message, trace } : { error: message }, status);
+}
+
+async function drainBody(r: Response | null | undefined): Promise<void> {
+  try {
+    if (r?.body && !r.bodyUsed) await r.body.cancel();
+  } catch { /* ignore */ }
 }
 
 function rankStream(mime: string, bitrate: number): number {
@@ -49,38 +60,24 @@ function rankStream(mime: string, bitrate: number): number {
   return bitrate + mp4Bonus + mp3Bonus;
 }
 
-function pickBestCandidate(list: CandidateStream[]): CandidateStream[] {
+function pickBestCandidates(list: CandidateStream[]): CandidateStream[] {
   return [...list].sort((a, b) => rankStream(b.mime, b.bitrate) - rankStream(a.mime, a.bitrate));
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit = {}, ms = 7000): Promise<Response> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), ms);
-  try {
-    return await fetch(url, { ...init, signal: ctrl.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+async function fetchTimed(url: string, init: RequestInit = {}, ms = 5500): Promise<Response> {
+  return fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
 }
 
-async function resolveViaInnertube(videoId: string): Promise<CandidateStream[]> {
-  const clients: Array<{ name: string; cid: string; ua: string; client: Record<string, unknown>; thirdParty?: Record<string, unknown> }> = [
-    {
-      name: "ANDROID_VR",
-      cid: "28",
-      ua: "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-      client: {
-        clientName: "ANDROID_VR",
-        clientVersion: "1.60.19",
-        deviceMake: "Oculus",
-        deviceModel: "Quest 3",
-        androidSdkVersion: 32,
-        osName: "Android",
-        osVersion: "12L",
-        hl: "en",
-        gl: "US",
-      },
-    },
+async function resolveViaInnertube(videoId: string, trace: string[]): Promise<CandidateStream[]> {
+  // Ordered by highest edge reliability & speed (IOS_PRODUCER avoids n-param throttling & most bot checks)
+  const clients: Array<{
+    name: string;
+    cid: string;
+    ua: string;
+    endpoint?: string;
+    client: Record<string, unknown>;
+    thirdParty?: Record<string, unknown>;
+  }> = [
     {
       name: "IOS_PRODUCER",
       cid: "92",
@@ -98,12 +95,29 @@ async function resolveViaInnertube(videoId: string): Promise<CandidateStream[]> 
       },
     },
     {
-      name: "IOS",
-      cid: "5",
-      ua: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+      name: "ANDROID_VR",
+      cid: "28",
+      ua: "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
       client: {
-        clientName: "IOS",
-        clientVersion: "21.26.4",
+        clientName: "ANDROID_VR",
+        clientVersion: "1.60.19",
+        deviceMake: "Oculus",
+        deviceModel: "Quest 3",
+        androidSdkVersion: 32,
+        osName: "Android",
+        osVersion: "12L",
+        hl: "en",
+        gl: "US",
+      },
+    },
+    {
+      name: "IOS_MUSIC",
+      cid: "26",
+      endpoint: "https://music.youtube.com/youtubei/v1/player?prettyPrint=false",
+      ua: "com.google.ios.youtubemusic/7.21 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+      client: {
+        clientName: "IOS_MUSIC",
+        clientVersion: "7.21",
         deviceMake: "Apple",
         deviceModel: "iPhone16,2",
         osName: "iPhone",
@@ -112,21 +126,11 @@ async function resolveViaInnertube(videoId: string): Promise<CandidateStream[]> 
         gl: "US",
       },
     },
-    {
-      name: "TVHTML5_EMBED",
-      cid: "85",
-      ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
-      client: {
-        clientName: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
-        clientVersion: "2.0",
-        hl: "en",
-        gl: "US",
-      },
-      thirdParty: { embedUrl: "https://www.youtube.com/" },
-    },
   ];
 
+  const all: CandidateStream[] = [];
   for (const c of clients) {
+    let res: Response | null = null;
     try {
       const payload: Record<string, unknown> = {
         context: c.thirdParty ? { client: c.client, thirdParty: c.thirdParty } : { client: c.client },
@@ -134,7 +138,7 @@ async function resolveViaInnertube(videoId: string): Promise<CandidateStream[]> 
         contentCheckOk: true,
         racyCheckOk: true,
       };
-      const res = await fetchWithTimeout("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
+      res = await fetchTimed(c.endpoint || "https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -142,9 +146,14 @@ async function resolveViaInnertube(videoId: string): Promise<CandidateStream[]> 
           "X-YouTube-Client-Name": c.cid,
         },
         body: JSON.stringify(payload),
-      }, 6500);
-      if (!res.ok) continue;
+      }, 4500);
+      if (!res.ok) {
+        trace.push(`${c.name}:http_${res.status}`);
+        await drainBody(res);
+        continue;
+      }
       const data = (await res.json()) as {
+        playabilityStatus?: { status?: string; reason?: string };
         streamingData?: {
           adaptiveFormats?: Array<{
             url?: string;
@@ -169,87 +178,63 @@ async function resolveViaInnertube(videoId: string): Promise<CandidateStream[]> 
           source: `innertube:${c.name}`,
         });
       }
-      if (found.length) return pickBestCandidate(found);
+      if (found.length) {
+        trace.push(`${c.name}:ok(${found.length})`);
+        all.push(...pickBestCandidates(found).slice(0, 2));
+        // Stop immediately on first working Innertube client to save subrequests & latency
+        return all;
+      }
+      trace.push(`${c.name}:no_url(${data.playabilityStatus?.status || "?"})`);
+    } catch (err) {
+      await drainBody(res);
+      trace.push(`${c.name}:err(${String(err).slice(0, 40)})`);
+    }
+  }
+  return all;
+}
+
+async function resolveViaFallbacks(videoId: string, trace: string[]): Promise<CandidateStream[]> {
+  const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
+  // Only query verified healthy Invidious host with tight timeout so flagged egress IPs fail fast (<1s)
+  const invHosts = ["https://yt.chocolatemoo53.com"];
+  for (const host of invHosts) {
+    let r: Response | null = null;
+    try {
+      r = await fetchTimed(`${host}/api/v1/videos/${encodeURIComponent(videoId)}?fields=adaptiveFormats`, {
+        headers: { Accept: "application/json", "User-Agent": ua },
+      }, 2800);
+      if (!r.ok) {
+        trace.push(`inv(${new URL(host).hostname}):http_${r.status}`);
+        await drainBody(r);
+        continue;
+      }
+      const j = (await r.json()) as {
+        adaptiveFormats?: Array<{ url?: string; type?: string; bitrate?: string | number; clen?: string | number }>;
+      };
+      const out: CandidateStream[] = [];
+      for (const f of j.adaptiveFormats || []) {
+        if (!f.url || !f.type || !f.type.startsWith("audio/")) continue;
+        const cl = Number(f.clen || 0);
+        out.push({
+          url: f.url,
+          mime: f.type.split(";")[0].trim(),
+          bitrate: Number(f.bitrate || 0),
+          contentLength: cl > 0 ? cl : undefined,
+          userAgent: ua,
+          source: `invidious:${new URL(host).hostname}`,
+        });
+      }
+      if (out.length) {
+        trace.push(`inv(${new URL(host).hostname}):ok(${out.length})`);
+        return pickBestCandidates(out).slice(0, 2);
+      }
+      trace.push(`inv(${new URL(host).hostname}):empty`);
     } catch {
-      // try next client
+      await drainBody(r);
+      trace.push(`inv(${new URL(host).hostname}):err`);
     }
   }
   return [];
-}
-
-async function resolveViaPipedOrInvidious(videoId: string): Promise<CandidateStream[]> {
-  const pipedHosts = [
-    "https://api.piped.private.coffee",
-    "https://pipedapi.kavin.rocks",
-    "https://pipedapi.adminforge.de",
-    "https://pipedapi.leptons.xyz",
-  ];
-  const invidiousHosts = [
-    "https://inv.nadeko.net",
-    "https://yewtu.be",
-    "https://invidious.nerdvpn.de",
-    "https://inv.perditum.com",
-  ];
-  const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
-
-  // Race Piped hosts first (Piped proxies audio through its own edge, avoiding Google IP locks)
-  const pipedTasks = pipedHosts.map(async (host): Promise<CandidateStream[]> => {
-    const r = await fetchWithTimeout(`${host}/streams/${encodeURIComponent(videoId)}`, {
-      headers: { Accept: "application/json", "User-Agent": ua },
-    }, 5500);
-    if (!r.ok) throw new Error(`${host} ${r.status}`);
-    const j = (await r.json()) as {
-      audioStreams?: Array<{ url?: string; mimeType?: string; bitrate?: number }>;
-    };
-    const out: CandidateStream[] = [];
-    for (const s of j.audioStreams || []) {
-      if (!s.url || !s.mimeType) continue;
-      out.push({
-        url: s.url,
-        mime: s.mimeType.split(";")[0].trim(),
-        bitrate: Number(s.bitrate || 0),
-        userAgent: ua,
-        source: `piped:${new URL(host).hostname}`,
-      });
-    }
-    if (!out.length) throw new Error("no audioStreams");
-    return pickBestCandidate(out);
-  });
-
-  try {
-    return await Promise.any(pipedTasks);
-  } catch {
-    // fall through to Invidious
-  }
-
-  const invTasks = invidiousHosts.map(async (host): Promise<CandidateStream[]> => {
-    const r = await fetchWithTimeout(`${host}/api/v1/videos/${encodeURIComponent(videoId)}?fields=adaptiveFormats`, {
-      headers: { Accept: "application/json", "User-Agent": ua },
-    }, 5500);
-    if (!r.ok) throw new Error(`${host} ${r.status}`);
-    const j = (await r.json()) as {
-      adaptiveFormats?: Array<{ url?: string; type?: string; bitrate?: string | number }>;
-    };
-    const out: CandidateStream[] = [];
-    for (const f of j.adaptiveFormats || []) {
-      if (!f.url || !f.type || !f.type.startsWith("audio/")) continue;
-      out.push({
-        url: f.url,
-        mime: f.type.split(";")[0].trim(),
-        bitrate: Number(f.bitrate || 0),
-        userAgent: ua,
-        source: `invidious:${new URL(host).hostname}`,
-      });
-    }
-    if (!out.length) throw new Error("no adaptiveFormats");
-    return pickBestCandidate(out);
-  });
-
-  try {
-    return await Promise.any(invTasks);
-  } catch {
-    return [];
-  }
 }
 
 async function handleCoverProxy(rawUrl: string): Promise<Response> {
@@ -262,142 +247,172 @@ async function handleCoverProxy(rawUrl: string): Promise<Response> {
   if (parsed.protocol !== "https:" || !ALLOWED_COVER_HOSTS.has(parsed.hostname)) {
     return jsonErr("Cover host not allowed", 403);
   }
+  let r: Response | null = null;
   try {
-    const r = await fetchWithTimeout(parsed.toString(), {
-      headers: { "User-Agent": "Mozilla/5.0" },
-    }, 6000);
-    if (!r.ok || !r.body) return jsonErr("Failed to fetch cover art", 502);
+    r = await fetchTimed(parsed.toString(), { headers: { "User-Agent": "Mozilla/5.0" } }, 5000);
+    if (!r.ok || !r.body) {
+      await drainBody(r);
+      return jsonErr("Failed to fetch cover art", 502);
+    }
     const ct = r.headers.get("content-type") || "image/jpeg";
     return new Response(r.body, {
       status: 200,
-      headers: {
-        ...CORS_BASE,
-        "Content-Type": ct,
-        "Cache-Control": "public, max-age=86400",
-      },
+      headers: { ...CORS_BASE, "Content-Type": ct, "Cache-Control": "public, max-age=86400" },
     });
   } catch {
+    await drainBody(r);
     return jsonErr("Cover fetch failed", 502);
   }
 }
 
 export async function onRequest(ctx: PagesContext): Promise<Response> {
-  if (ctx.request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_BASE });
+  try {
+    if (ctx.request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_BASE });
 
-  const u = new URL(ctx.request.url);
-  const coverUrl = (u.searchParams.get("coverUrl") || "").trim();
-  if (coverUrl) return handleCoverProxy(coverUrl);
+    const u = new URL(ctx.request.url);
+    const coverUrl = (u.searchParams.get("coverUrl") || "").trim();
+    if (coverUrl) return handleCoverProxy(coverUrl);
 
-  const videoId = (u.searchParams.get("videoId") || "").trim();
-  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
-    return jsonErr("Missing or invalid videoId", 400);
-  }
+    const videoId = (u.searchParams.get("videoId") || "").trim();
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+      return jsonErr("Missing or invalid videoId", 400);
+    }
+    const diag = u.searchParams.get("diag") === "1";
+    const trace: string[] = [];
 
-  // Try Innertube first, then Piped / Invidious fallback
-  const candidates: CandidateStream[] = [];
-  const primary = await resolveViaInnertube(videoId);
-  candidates.push(...primary);
-  if (!candidates.length) {
-    const fallback = await resolveViaPipedOrInvidious(videoId);
-    candidates.push(...fallback);
-  }
+    const primary = await resolveViaInnertube(videoId, trace);
+    let candidates = [...primary];
+    if (!candidates.length) {
+      candidates = await resolveViaFallbacks(videoId, trace);
+    }
 
-  // Fetch using chunked Range requests (~900 KB) to avoid YouTube CDN single-request throttling
-  const CHUNK_BYTES = 900 * 1024;
-  const MAX_CHUNKS = 42;
+    const CHUNK_BYTES = 950 * 1024;
+    const MAX_CHUNKS = 36;
 
-  const tryStream = async (list: CandidateStream[]): Promise<Response | null> => {
-    for (const c of list.slice(0, 3)) {
-      try {
-        const firstEnd = c.contentLength ? Math.min(CHUNK_BYTES - 1, c.contentLength - 1) : CHUNK_BYTES - 1;
-        const firstRes = await fetchWithTimeout(c.url, {
-          headers: { "User-Agent": c.userAgent, Range: `bytes=0-${firstEnd}` },
-        }, 12_000);
-        if (!firstRes.ok || !firstRes.body) continue;
-        const ct = firstRes.headers.get("content-type") || c.mime || "audio/mp4";
-        if (ct.includes("text/html")) continue;
+    const tryStream = async (list: CandidateStream[]): Promise<Response | null> => {
+      for (const c of list.slice(0, 2)) {
+        let firstRes: Response | null = null;
+        try {
+          // Always use Range chunking (~950 KB) to avoid YouTube CDN single-request throttling on all clients
+          const firstEnd = c.contentLength ? Math.min(CHUNK_BYTES - 1, c.contentLength - 1) : CHUNK_BYTES - 1;
+          const reqHeaders: Record<string, string> = {
+            "User-Agent": c.userAgent,
+            Range: `bytes=0-${firstEnd}`,
+          };
 
-        // Parse total size from Content-Range ("bytes 0-921599/3449447") or known metadata
-        let totalSize = c.contentLength || 0;
-        const cr = firstRes.headers.get("content-range") || "";
-        const crMatch = /\/(\d+)$/.exec(cr);
-        if (crMatch) totalSize = Number(crMatch[1]);
-        const isPartial = firstRes.status === 206 && totalSize > firstEnd + 1;
+          firstRes = await fetchTimed(c.url, { headers: reqHeaders }, 10_000);
+          const ct = firstRes.headers.get("content-type") || c.mime || "audio/mp4";
+          if (!firstRes.ok || !firstRes.body || ct.includes("text/html")) {
+            trace.push(`stream(${c.source}):http_${firstRes.status}`);
+            await drainBody(firstRes);
+            continue;
+          }
 
-        const headers: Record<string, string> = {
-          ...CORS_BASE,
-          "Content-Type": ct,
-          "Cache-Control": "private, max-age=300",
-          "X-Audio-Source": c.source,
-        };
-        if (totalSize > 0) headers["Content-Length"] = String(totalSize);
-        else {
-          const cl = firstRes.headers.get("content-length");
-          if (cl) headers["Content-Length"] = cl;
-        }
+          if (diag) {
+            const info = {
+              source: c.source,
+              status: firstRes.status,
+              contentType: ct,
+              contentLength: firstRes.headers.get("content-length"),
+              contentRange: firstRes.headers.get("content-range"),
+              metaLength: c.contentLength ?? null,
+              trace,
+            };
+            await drainBody(firstRes);
+            return jsonResp(info, 200);
+          }
 
-        // If upstream returned the entire file in one response (200 or small file), pipe directly
-        if (!isPartial) {
-          return new Response(firstRes.body, { status: 200, headers });
-        }
+          let totalSize = c.contentLength || 0;
+          const cr = firstRes.headers.get("content-range") || "";
+          const crMatch = /\/(\d+)$/.exec(cr);
+          if (crMatch) totalSize = Number(crMatch[1]);
+          const isPartial = firstRes.status === 206 && totalSize > firstEnd + 1;
 
-        // Otherwise stream chunk 0 and fetch remaining chunks sequentially at full CDN speed
-        const stream = new ReadableStream<Uint8Array>({
-          async start(controller) {
+          const headers: Record<string, string> = {
+            ...CORS_BASE,
+            "Content-Type": ct,
+            "Cache-Control": "private, max-age=300",
+            "X-Audio-Source": c.source,
+          };
+          if (totalSize > 0) headers["Content-Length"] = String(totalSize);
+          else {
+            const cl = firstRes.headers.get("content-length");
+            if (cl) headers["Content-Length"] = cl;
+          }
+
+          // Full response: pipe upstream body straight to client with zero JS stream overhead
+          if (!isPartial) {
+            return new Response(firstRes.body, { status: 200, headers });
+          }
+
+          // Partial 206 response: pump chunks through native TransformStream (Cloudflare Workers-safe)
+          const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+          const firstBody = firstRes.body;
+          const pump = (async () => {
+            const writer = writable.getWriter();
             try {
-              const pipeBody = async (body: ReadableStream<Uint8Array>) => {
+              const copyBody = async (body: ReadableStream<Uint8Array>): Promise<number> => {
                 const reader = body.getReader();
-                let bytes = 0;
-                while (true) {
-                  const { done, value } = await reader.read();
-                  if (done) break;
-                  if (value && value.length) {
-                    bytes += value.length;
-                    controller.enqueue(value);
+                let n = 0;
+                try {
+                  while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    if (value && value.length) {
+                      n += value.length;
+                      await writer.write(value);
+                    }
                   }
+                } finally {
+                  reader.releaseLock();
                 }
-                return bytes;
+                return n;
               };
 
-              let offset = await pipeBody(firstRes.body!);
+              let offset = await copyBody(firstBody);
               let chunks = 1;
               while (offset < totalSize && chunks < MAX_CHUNKS) {
                 const end = Math.min(offset + CHUNK_BYTES - 1, totalSize - 1);
-                const nextRes = await fetchWithTimeout(c.url, {
+                const nextRes = await fetchTimed(c.url, {
                   headers: { "User-Agent": c.userAgent, Range: `bytes=${offset}-${end}` },
-                }, 15_000);
+                }, 12_000);
                 if (!nextRes.ok || !nextRes.body) {
-                  throw new Error(`Chunk failed (${nextRes.status})`);
+                  await drainBody(nextRes);
+                  break;
                 }
-                const got = await pipeBody(nextRes.body);
+                const got = await copyBody(nextRes.body);
                 if (got === 0) break;
                 offset += got;
                 chunks++;
               }
-              controller.close();
+              await writer.close();
             } catch (err) {
-              controller.error(err);
+              await writer.abort(err).catch(() => {});
             }
-          },
-        });
+          })();
 
-        return new Response(stream, { status: 200, headers });
-      } catch {
-        // try next stream candidate
+          ctx.waitUntil?.(pump);
+          return new Response(readable, { status: 200, headers });
+        } catch (err) {
+          await drainBody(firstRes);
+          trace.push(`stream(${c.source}):err(${String(err).slice(0, 40)})`);
+        }
       }
+      return null;
+    };
+
+    let streamed = await tryStream(candidates);
+    if (!streamed && primary.length > 0) {
+      const fallback = await resolveViaFallbacks(videoId, trace);
+      streamed = await tryStream(fallback);
     }
-    return null;
-  };
 
-  let streamed = await tryStream(candidates);
-  if (!streamed && primary.length > 0) {
-    // Primary Innertube URL might have returned 403 from edge IP; fall back to Piped/Invidious
-    const fallback = await resolveViaPipedOrInvidious(videoId);
-    streamed = await tryStream(fallback);
+    if (!streamed) {
+      if (diag) return jsonResp({ ok: false, trace }, 200);
+      return jsonErr("Could not resolve downloadable audio stream for this track right now.", 503, trace);
+    }
+    return streamed;
+  } catch (err) {
+    return jsonErr(`Audio proxy error: ${String(err)}`, 500);
   }
-
-  if (!streamed) {
-    return jsonErr("Could not resolve downloadable audio stream for this track right now.", 502);
-  }
-  return streamed;
 }

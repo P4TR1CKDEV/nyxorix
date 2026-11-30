@@ -3,7 +3,7 @@
  * and Playlist-to-ZIP (.mp3) packaging for the Nyxorix Web Player.
  */
 import type { Track } from "../types/music";
-import { apiBaseUrl } from "./runtime";
+import { apiBaseUrl, FALLBACK_PORTAL } from "./runtime";
 
 export type ConvertPhase = "resolving" | "downloading" | "converting" | "zipping";
 
@@ -183,38 +183,101 @@ async function fetchStreamBytes(
   onProgress: (ratio: number) => void,
   signal?: AbortSignal
 ): Promise<{ bytes: Uint8Array; contentType: string }> {
-  const base = apiBaseUrl();
-  const r = await fetch(`${base}/api/audio?videoId=${encodeURIComponent(videoId)}`, { signal });
-  if (!r.ok) {
-    const j = await r.json().catch(() => null) as { error?: string } | null;
-    throw new Error(j?.error || `Audio stream unavailable (${r.status})`);
-  }
-  const contentType = r.headers.get("content-type") || "audio/mp4";
-  const total = Number(r.headers.get("content-length") || 0);
-  if (!r.body) {
-    const buf = new Uint8Array(await r.arrayBuffer());
+  const primary = apiBaseUrl();
+  const fallback = FALLBACK_PORTAL.replace(/\/+$/, "");
+  const useFallback = Boolean(fallback && !fallback.includes("your-app.pages.dev") && fallback !== window.location.origin);
+  // Rotate across primary origin & fallback Pages edge (different Cloudflare egress IP pools)
+  // so an individual YouTube-flagged datacenter IP never breaks a download.
+  const endpoints = useFallback
+    ? [
+        `${primary}/api/audio`,
+        `${fallback}/api/audio`,
+        `${primary}/api/audio`,
+        `${fallback}/api/audio`,
+        `${primary}/api/audio`,
+        `${fallback}/api/audio`,
+      ]
+    : [
+        `${primary}/api/audio`,
+        `${primary}/api/audio`,
+        `${primary}/api/audio`,
+        `${primary}/api/audio`,
+      ];
+
+  let lastErr = "Audio stream unavailable right now — please try again.";
+  for (let attempt = 0; attempt < endpoints.length; attempt++) {
+    if (signal?.aborted) throw new DOMException("Download cancelled", "AbortError");
+    const url = `${endpoints[attempt]}?videoId=${encodeURIComponent(videoId)}&try=${attempt}&t=${Date.now()}`;
+    let r: Response;
+    try {
+      r = await fetch(url, { signal, cache: "no-store" });
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") throw err;
+      lastErr = String(err);
+      continue;
+    }
+
+    if (!r.ok) {
+      const ctErr = r.headers.get("content-type") || "";
+      if (ctErr.includes("application/json")) {
+        const j = await r.json().catch(() => null) as { error?: string } | null;
+        if (j?.error) lastErr = j.error;
+      } else {
+        lastErr = `Audio stream temporarily busy (${r.status})`;
+      }
+      // Retry on 5xx / 429 (egress IP bot-check or transient gateway); fail fast on 400
+      if (r.status >= 500 || r.status === 429) {
+        await new Promise((res) => setTimeout(res, 250));
+        continue;
+      }
+      throw new Error(lastErr);
+    }
+
+    const contentType = r.headers.get("content-type") || "audio/mp4";
+    if (contentType.includes("text/html") || contentType.includes("application/json")) {
+      lastErr = "Upstream returned non-audio response";
+      continue;
+    }
+    const total = Number(r.headers.get("content-length") || 0);
+    if (!r.body) {
+      const buf = new Uint8Array(await r.arrayBuffer());
+      if (buf.byteLength < 1024) { lastErr = "Incomplete audio response"; continue; }
+      onProgress(1);
+      return { bytes: buf, contentType };
+    }
+    const reader = r.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loaded = 0;
+    try {
+      while (true) {
+        if (signal?.aborted) {
+          await reader.cancel().catch(() => {});
+          throw new DOMException("Download cancelled", "AbortError");
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.length) {
+          chunks.push(value);
+          loaded += value.length;
+          if (total > 0) onProgress(Math.min(1, loaded / total));
+          else onProgress(Math.min(0.95, loaded / 4_500_000));
+        }
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") throw err;
+      lastErr = "Audio stream interrupted";
+      continue;
+    }
+    const out = concatChunks(chunks);
+    if (out.byteLength < 1024) {
+      lastErr = "Empty audio stream";
+      continue;
+    }
     onProgress(1);
-    return { bytes: buf, contentType };
+    return { bytes: out, contentType };
   }
-  const reader = r.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let loaded = 0;
-  while (true) {
-    if (signal?.aborted) {
-      await reader.cancel().catch(() => {});
-      throw new DOMException("Download cancelled", "AbortError");
-    }
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value && value.length) {
-      chunks.push(value);
-      loaded += value.length;
-      if (total > 0) onProgress(Math.min(1, loaded / total));
-      else onProgress(Math.min(0.95, loaded / 4_500_000));
-    }
-  }
-  onProgress(1);
-  return { bytes: concatChunks(chunks), contentType };
+
+  throw new Error(lastErr);
 }
 
 /**
