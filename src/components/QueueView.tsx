@@ -1,11 +1,11 @@
-import { GripVertical, Heart, MoreHorizontal, Pause, Play, Sparkles, X } from "lucide-react";
+import { GripVertical, Heart, MoreHorizontal, Pause, Play, RefreshCw, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fmtDuration } from "../lib/format";
 import { useLibrary } from "../store/useLibrary";
 import { usePlayer } from "../store/usePlayer";
 import { useSettings } from "../store/useSettings";
 import { useUi } from "../store/useUi";
-import type { Track, TrackQueueBadge } from "../types/music";
+import type { SmartQueueMode, Track, TrackQueueBadge } from "../types/music";
 import { Artwork } from "./common";
 
 type SectionId = "user" | "context";
@@ -128,8 +128,15 @@ function QueueTrackRow({
         </div>
         <div className="truncate text-[11.5px] text-white/55 flex items-center gap-1.5 mt-0.5">
           <span className="truncate">{track.artist || "Unknown Artist"}</span>
-          {badge?.bucket === "discovery" && (
-            <span className="text-[9px] uppercase px-1.5 py-0.2 rounded-full bg-cyan-400/15 text-cyan-300 shrink-0">new</span>
+          {badge?.bpm ? (
+            <span className="text-[9.5px] font-semibold px-1.5 py-0.2 rounded bg-white/[0.07] text-white/65 tabular-nums shrink-0">
+              {Math.round(badge.bpm)} BPM
+            </span>
+          ) : null}
+          {badge?.transition === "perfect" && !isNowPlaying && (
+            <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-emerald-400/15 text-emerald-300 shrink-0">
+              Beat Lock
+            </span>
           )}
         </div>
       </div>
@@ -301,22 +308,69 @@ export function QueueView() {
             <section>
               <h3 className="text-[13px] font-bold text-white px-2 mb-1.5">Now playing</h3>
               {p.current ? (
-                <QueueTrackRow
-                  track={p.current}
-                  badge={p.trackBadges[p.current.id]}
-                  isNowPlaying
-                  playing={p.playing}
-                  onPlay={p.togglePlay}
-                />
+                <>
+                  <QueueTrackRow
+                    track={p.current}
+                    badge={p.trackBadges[p.current.id]}
+                    isNowPlaying
+                    playing={p.playing}
+                    onPlay={p.togglePlay}
+                  />
+                  {/* Sonic Beat & Genre DJ Controls */}
+                  <div className="mt-2 mx-1 px-2.5 py-2 rounded-xl bg-white/[0.035] border border-white/[0.07] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-semibold text-fuchsia-200/85 truncate">
+                        {p.smartBusy ? "Analyzing beat, BPM & genre…" : p.smartSummary}
+                      </span>
+                      <button
+                        type="button"
+                        title="Generate fresh Sonic Mix from this song's beat & genre"
+                        disabled={p.smartBusy}
+                        onClick={() => void p.startSmartFlow(p.current)}
+                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-white/60 hover:text-white transition shrink-0 disabled:opacity-40"
+                      >
+                        <RefreshCw size={10} className={p.smartBusy ? "animate-spin" : ""} />
+                        Sonic Mix
+                      </button>
+                    </div>
+                    {upcoming.length >= 2 && (
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {([
+                          { id: "adaptive", label: "Beat Flow" },
+                          { id: "ramp_up", label: "Ramp Up" },
+                          { id: "chill_down", label: "Chill" },
+                          { id: "wave", label: "DJ Wave" },
+                          { id: "off", label: "Original" },
+                        ] as { id: SmartQueueMode; label: string }[]).map((m) => {
+                          const active = p.smartMode === m.id || (m.id === "adaptive" && p.smartMode === "flow");
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => void p.setSmartMode(m.id)}
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition ${
+                                active
+                                  ? "bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-400/35"
+                                  : "bg-white/[0.05] text-white/55 hover:text-white border border-transparent"
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
               ) : (
                 <div className="rounded-xl bg-white/[0.04] border border-white/[0.06] p-4 text-center">
-                  <p className="text-xs text-white/55 mb-2.5">Pick any song or launch Smart Flow to fill your queue.</p>
+                  <p className="text-xs text-white/55 mb-2.5">Pick any song to generate a beat &amp; genre matched Sonic Queue.</p>
                   <button
                     type="button"
                     onClick={() => void p.startSmartFlow(null)}
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 text-xs font-bold text-white shadow hover:brightness-110 transition"
                   >
-                    <Sparkles size={12} /> Start Smart Flow
+                    <Sparkles size={12} /> Start Sonic Mix
                   </button>
                 </div>
               )}

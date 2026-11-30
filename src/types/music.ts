@@ -44,6 +44,10 @@ export interface OnlineTrack {
   sourceId: string;
   youtubeId?: string | null;
   isrc?: string | null;
+  bpm?: number | null;
+  genre?: string | null;
+  energy?: number | null;
+  transition?: string | null;
 }
 
 export interface PlaylistPreview {
@@ -133,6 +137,8 @@ export interface TrackQueueBadge {
   tier: number;
   bpm?: number | null;
   key?: string | null;
+  genre?: string | null;
+  energy?: number | null;
   transition?: string | null;
   bucket?: string | null;
 }

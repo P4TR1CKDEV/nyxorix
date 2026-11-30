@@ -82,9 +82,12 @@ pub async fn optimize_smart_queue(
         Some(id) => st.db.get_track(id).map_err(e)?,
         None => None,
     };
-    // Background BPM/key enrichment for uncached tracks (up to 12 in parallel for fast response)
-    if matches!(mode.as_str(), "harmonic" | "ramp_up" | "chill_down" | "wave" | "vibe") {
+    // Background BPM/key/energy enrichment for uncached tracks (8 concurrent for instant sonic beat-matching)
+    if mode != "off" {
         use futures_util::StreamExt;
+        if let Some(ref s_track) = seed {
+            let _ = crate::smart_queue::enrich_track_meta(&st.http, &st.db, s_track).await;
+        }
         let to_enrich: Vec<Track> = tracks
             .iter()
             .take(20)

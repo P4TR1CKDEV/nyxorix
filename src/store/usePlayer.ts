@@ -75,7 +75,6 @@ let errorStreak = 0;
 let radioFetching = false;
 let initialized = false;
 let playSeq = 0;
-let playsSinceAdapt = 0;
 let signalRecordedForCurrent = false;
 
 function shuffled<T>(a: T[]): T[] {
@@ -161,19 +160,10 @@ export const usePlayer = create<PlayerState>((set, get) => {
     const listenedMs = Math.round(s.position * 1000);
     const durMs = Math.round((s.duration || s.current.durationMs / 1000) * 1000);
     if (durMs <= 0) return;
-    // Ignore accidental instant clicks (<1.5s) unless explicitly skipped
     if (!skipped && listenedMs < 1500) return;
     signalRecordedForCurrent = true;
-    void api.recordListeningSignal(s.current.id, listenedMs, durMs, skipped).then(() => {
-      void get().refreshTiers();
-      playsSinceAdapt += 1;
-      // Re-adapt the unlocked tail of the queue on early skips or every 3 songs (LuizCauet/smart-queue cadence)
-      const isEarlySkip = skipped && listenedMs / Math.max(1, durMs) < 0.25;
-      if (get().smartMode !== "off" && (isEarlySkip || playsSinceAdapt >= 3)) {
-        playsSinceAdapt = 0;
-        void get().optimizeUpcoming(undefined, 3);
-      }
-    }).catch(() => {});
+    // Record stats only — Sonic Queue stays purely music/beat/genre driven (never mutated by user history)
+    void api.recordListeningSignal(s.current.id, listenedMs, durMs, skipped).catch(() => {});
   }
 
   function updateMediaSession(t: Track) {
@@ -253,7 +243,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
 
     smartMode: "adaptive",
     flowScore: null,
-    smartSummary: "Adaptive Smart Queue active",
+    smartSummary: "Sonic Beat & Genre Flow active",
     smartBusy: false,
     lockedCount: 3,
     trackBadges: {},
@@ -338,33 +328,33 @@ export const usePlayer = create<PlayerState>((set, get) => {
         const idx = Math.max(0, context.findIndex((x) => x.id === t.id));
         let ctx = context, cidx = idx;
         if (s.shuffle) { ctx = [t, ...shuffled(context.filter((x) => x.id !== t.id))]; cidx = 0; }
-        set({ context: ctx, contextOrig: context, contextIdx: cidx, contextName: name ?? "", radioQueue: [], history: hist, smartMode: "adaptive" });
+        set({ context: ctx, contextOrig: context, contextIdx: cidx, contextName: name ?? "", radioQueue: [], history: hist, smartMode: "off", flowScore: null, smartSummary: "Playlist order" });
       } else {
-        set({ context: [t], contextOrig: [t], contextIdx: 0, contextName: name ?? "", radioQueue: [], history: hist, smartMode: "adaptive" });
+        set({ context: [t], contextOrig: [t], contextIdx: 0, contextName: name ?? "", radioQueue: [], history: hist, smartMode: "flow" });
       }
       await start(t, true);
 
-      // Auto-Adaptive Smart Queue:
-      // - If user picked a single song (or < 3 upcoming tracks), automatically build a full adaptive queue behind it.
-      // - If user picked a song inside a playlist/collection, automatically adapt the upcoming tracks.
+      // Pure-Music Sonic DJ Queue:
+      // When playing a single song (or < 3 remaining tracks), automatically build a full beat-, BPM-, energy- & genre-matched queue behind it!
       const cur = get();
+      const active = cur.current ?? t;
       const remaining = cur.context.length - (cur.contextIdx + 1);
       if (remaining < 3 && !offline()) {
-        const seedId = t.id;
+        const seedId = active.id;
         set({ smartBusy: true });
         void (async () => {
           try {
-            const exclude = [seedId, ...get().context.map((x) => x.id), ...get().history.slice(-15).map((x) => x.id)];
+            const exclude = [seedId, ...get().context.map((x) => x.id), ...get().history.slice(-10).map((x) => x.id)];
             const res = await api.buildSmartFlow(seedId, Array.from(new Set(exclude)), 18);
             if (get().current?.id === seedId && res.tracks.length) {
               const nowCtx = get().context;
               set({
                 context: [...nowCtx, ...res.tracks],
                 contextOrig: [...nowCtx, ...res.tracks],
-                contextName: cur.contextName || `Auto-Flow · ${t.artist || t.title}`,
+                contextName: cur.contextName || `Sonic Mix · ${active.title}`,
                 flowScore: res.flowScore,
                 smartSummary: res.summary,
-                lockedCount: 3,
+                lockedCount: 2,
                 trackBadges: { ...get().trackBadges, ...res.trackBadges },
               });
               schedulePreload();
@@ -373,8 +363,6 @@ export const usePlayer = create<PlayerState>((set, get) => {
             if (get().current?.id === seedId) set({ smartBusy: false });
           }
         })();
-      } else if (remaining >= 2) {
-        void get().optimizeUpcoming("adaptive", 3);
       }
     },
 

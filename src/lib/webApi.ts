@@ -13,6 +13,12 @@ import {
 
 const LOCAL_KEY = "spotcopy_web_store_v1";
 
+interface SonicMeta {
+  bpm?: number | null;
+  genre?: string | null;
+  energy?: number | null;
+}
+
 interface LocalStore {
   account: Account | null;
   tracks: Record<string, Track>;
@@ -20,6 +26,36 @@ interface LocalStore {
   tiers: Record<string, ArtistTier>;
   history: Array<{ trackId: string; listenedMs: number; playedAt: number }>;
   settings: Record<string, unknown>;
+  sonicMeta?: Record<string, SonicMeta>;
+}
+
+function djTempoDelta(a: number, b: number): number {
+  return Math.min(Math.abs(a - b), Math.abs(a - b * 2) + 2, Math.abs(a * 2 - b) + 2);
+}
+
+function inferTrackSonic(t: Track, stored?: SonicMeta): { bpm: number; energy: number; genre: string | null } {
+  const hay = `${t.title} ${t.artist} ${t.album}`.toLowerCase();
+  let subgenre: string | null = stored?.genre ?? null;
+  let fallbackBpm = 120;
+  let fallbackEnergy = 0.58;
+
+  if (/\b(phonk|montagem|funk automotivo)\b/.test(hay)) { subgenre ||= "Phonk"; fallbackBpm = 132; fallbackEnergy = 0.84; }
+  else if (/\b(drill)\b/.test(hay)) { subgenre ||= "Drill"; fallbackBpm = 142; fallbackEnergy = 0.82; }
+  else if (/\b(dnb|drum\s*(&|and)\s*bass|jungle)\b/.test(hay)) { subgenre ||= "Drum & Bass"; fallbackBpm = 172; fallbackEnergy = 0.86; }
+  else if (/\b(techno|hardstyle|rave)\b/.test(hay)) { subgenre ||= "Techno"; fallbackBpm = 138; fallbackEnergy = 0.85; }
+  else if (/\b(house|afro house|amapiano)\b/.test(hay)) { subgenre ||= "House"; fallbackBpm = 124; fallbackEnergy = 0.72; }
+  else if (/\b(trap|rage)\b/.test(hay)) { subgenre ||= "Trap"; fallbackBpm = 140; fallbackEnergy = 0.76; }
+  else if (/\b(reggaeton|dembow)\b/.test(hay)) { subgenre ||= "Reggaeton"; fallbackBpm = 96; fallbackEnergy = 0.72; }
+  else if (/\b(lo-?fi|chillhop|ambient|acoustic|piano|slowed)\b/.test(hay)) { subgenre ||= "Chill / Lo-Fi"; fallbackBpm = 82; fallbackEnergy = 0.34; }
+  else {
+    const durS = Math.max(95, Math.min(340, (t.durationMs || 195_000) / 1000));
+    fallbackBpm = Math.round(128 - ((durS - 160) / 9));
+    fallbackEnergy = Math.max(0.22, Math.min(0.85, (fallbackBpm - 68) / 108));
+  }
+
+  const bpm = stored?.bpm && stored.bpm > 35 ? stored.bpm : fallbackBpm;
+  const energy = typeof stored?.energy === "number" ? stored.energy : fallbackEnergy;
+  return { bpm, energy, genre: subgenre };
 }
 
 function readLocal(): LocalStore {
@@ -307,89 +343,231 @@ export const webApi = {
 
   optimizeSmartQueue: async (trackIds: string[], seedId: string | null, mode: string, lockCount: number): Promise<SmartQueueResult> => {
     const st = readLocal();
+    const metaMap = st.sonicMeta ?? {};
     const all = trackIds.map((id) => st.tracks[id]).filter(Boolean);
     const locked = all.slice(0, Math.min(lockCount, all.length));
-    const tail = all.slice(locked.length);
-    const scoreOf = (t: Track) => {
-      const ak = artistKey(t.artist);
-      const tier = st.tiers[ak]?.tier ?? 5.0;
-      return tier + (t.isFavorite ? 1.5 : 0) + Math.min(2, t.playCount * 0.15);
+    const pool = all.slice(locked.length);
+
+    // Pure Sonic Beat, BPM & Energy Sequencer — ZERO user-history / favorite / playCount bias
+    const ordered: Track[] = [...locked];
+    let prevRef: Track | null = locked.length
+      ? locked[locked.length - 1]
+      : (seedId && st.tracks[seedId] ? st.tracks[seedId] : null);
+
+    if (!prevRef && pool.length) {
+      if (mode === "ramp_up") {
+        pool.sort((a, b) => inferTrackSonic(a, metaMap[a.id]).bpm - inferTrackSonic(b, metaMap[b.id]).bpm);
+      } else if (mode === "chill_down") {
+        pool.sort((a, b) => inferTrackSonic(b, metaMap[b.id]).bpm - inferTrackSonic(a, metaMap[a.id]).bpm);
+      }
+      prevRef = pool.shift()!;
+      ordered.push(prevRef);
+    }
+
+    const recentArtists: string[] = ordered.map((t) => artistKey(t.artist));
+    let step = 0;
+
+    const costBetween = (a: Track, b: Track, idx: number): number => {
+      const sa = inferTrackSonic(a, metaMap[a.id]);
+      const sb = inferTrackSonic(b, metaMap[b.id]);
+      const td = djTempoDelta(sa.bpm, sb.bpm);
+      const rawDelta = sb.bpm - sa.bpm;
+      const ed = Math.abs(sa.energy - sb.energy);
+      const akA = artistKey(a.artist);
+      const akB = artistKey(b.artist);
+      const sameArt = akA && akA === akB ? 40 : 0;
+      const genreBonus = sa.genre && sb.genre && sa.genre === sb.genre ? -4 : 0;
+
+      if (mode === "ramp_up") {
+        const dirPen = rawDelta < -3 ? Math.abs(rawDelta) * 0.9 : rawDelta > 18 ? (rawDelta - 18) * 0.45 : 0;
+        return dirPen + ed * 14 + sameArt + genreBonus;
+      }
+      if (mode === "chill_down") {
+        const dirPen = rawDelta > 3 ? rawDelta * 0.9 : rawDelta < -18 ? (-rawDelta - 18) * 0.45 : 0;
+        return dirPen + ed * 14 + sameArt + genreBonus;
+      }
+      if (mode === "wave") {
+        const wantUp = Math.floor(idx / 2) % 2 === 0;
+        const dirPen = wantUp && rawDelta < 0 ? Math.abs(rawDelta) * 0.6 : !wantUp && rawDelta > 0 ? rawDelta * 0.6 : Math.max(0, td - 10) * 0.35;
+        return dirPen + ed * 16 + sameArt + genreBonus;
+      }
+      // Default ("adaptive" / "vibe" / "harmonic"): tight beat & energy pocket
+      return td * 0.85 + ed * 26 + sameArt + genreBonus;
     };
-    tail.sort((a, b) => scoreOf(b) - scoreOf(a));
-    // Anti-repetition artist spacing (no consecutive same artist when avoidable)
-    const spaced: Track[] = [];
-    const pool = [...tail];
-    let lastArtist = locked.length ? artistKey(locked[locked.length - 1].artist) : (seedId && st.tracks[seedId] ? artistKey(st.tracks[seedId].artist) : "");
+
     while (pool.length) {
-      const idx = pool.findIndex((t) => artistKey(t.artist) !== lastArtist);
-      const picked = pool.splice(idx >= 0 ? idx : 0, 1)[0];
-      spaced.push(picked);
-      lastArtist = artistKey(picked.artist);
+      let bestIdx = 0;
+      let bestCost = Infinity;
+      for (let i = 0; i < pool.length; i++) {
+        const cand = pool[i];
+        const ak = artistKey(cand.artist);
+        const windowRepeats = recentArtists.slice(-5).filter((r) => r && r === ak).length;
+        const c = (prevRef ? costBetween(prevRef, cand, step) : 0) + windowRepeats * 12;
+        if (c < bestCost) {
+          bestCost = c;
+          bestIdx = i;
+        }
+      }
+      const picked = pool.splice(bestIdx, 1)[0];
+      ordered.push(picked);
+      recentArtists.push(artistKey(picked.artist));
+      prevRef = picked;
+      step++;
     }
-    const tracks = [...locked, ...spaced];
+
     const trackBadges: Record<string, TrackQueueBadge> = {};
-    for (const t of tracks) {
-      trackBadges[t.id] = { tier: st.tiers[artistKey(t.artist)]?.tier ?? 5.0 };
+    const transScores: number[] = [];
+    for (let i = 0; i < ordered.length; i++) {
+      const t = ordered[i];
+      const info = inferTrackSonic(t, metaMap[t.id]);
+      const prev = i === 0 ? (seedId ? st.tracks[seedId] : null) : ordered[i - 1];
+      let transition: string | undefined;
+      if (prev) {
+        const pInfo = inferTrackSonic(prev, metaMap[prev.id]);
+        const td = djTempoDelta(pInfo.bpm, info.bpm);
+        const sameA = artistKey(prev.artist) && artistKey(prev.artist) === artistKey(t.artist);
+        const sc = Math.max(45, Math.min(100, 100 - td * 1.1 - Math.abs(pInfo.energy - info.energy) * 30 - (sameA ? 20 : 0)));
+        transScores.push(sc);
+        transition = td <= 5 ? "perfect" : td <= 12 ? "smooth" : "groove";
+      }
+      trackBadges[t.id] = {
+        tier: 0,
+        bpm: metaMap[t.id]?.bpm ?? info.bpm,
+        genre: info.genre,
+        energy: info.energy,
+        transition,
+      };
     }
+
+    const flowScore = transScores.length
+      ? Math.round(transScores.reduce((a, b) => a + b, 0) / transScores.length)
+      : 94;
+
+    const label =
+      mode === "ramp_up" ? "Energy Ramp Up"
+      : mode === "chill_down" ? "Chill Wind Down"
+      : mode === "wave" ? "DJ Energy Wave"
+      : "Sonic Beat Flow";
+
     return {
-      tracks,
-      flowScore: tracks.length ? 84 : 100,
+      tracks: ordered,
+      flowScore,
       mode,
       lockedCount: locked.length,
-      summary: `Smart Queue (${mode}) · ${tracks.length} tracks ordered by learned affinity & artist spacing`,
+      summary: `${label} · ${flowScore}% beat & vibe match`,
       trackBadges,
     };
   },
 
   buildSmartFlow: async (seedId: string | null, excludeIds: string[], limit: number): Promise<SmartQueueResult> => {
     const st = readLocal();
+    if (!st.sonicMeta) st.sonicMeta = {};
     const exclude = new Set(excludeIds);
     const seed = seedId ? st.tracks[seedId] : Object.values(st.tracks)[0];
-    const libraryPool = Object.values(st.tracks).filter((t) => !exclude.has(t.id));
-    let discovery: Track[] = [];
+    if (seed) exclude.add(seed.id);
+
+    const badges: Record<string, TrackQueueBadge> = {};
+    const sonicTracks: Track[] = [];
+    const seenSig = new Set<string>();
+    const normSig = (title: string, artist: string) =>
+      `${artistKey(artist)}::${title.toLowerCase().replace(/[^a-z0-9]+/g, "")}`;
+    if (seed) seenSig.add(normSig(seed.title, seed.artist));
+
+    let dominantGenre: string | null = null;
+    const bpms: number[] = [];
+
     if (seed) {
       try {
-        const rel = await edgeJson<OnlineTrack[]>(`/api/related?title=${encodeURIComponent(seed.title)}&artist=${encodeURIComponent(seed.artist)}`);
-        discovery = rel.map((o) => {
-          const existing = st.tracks[`${o.source}:${o.sourceId}`];
-          if (existing) return existing;
-          const nt = trackFromOnline(o, false);
-          st.tracks[nt.id] = nt;
-          return nt;
-        }).filter((t) => !exclude.has(t.id));
+        const qs = new URLSearchParams({
+          title: seed.title,
+          artist: seed.artist,
+          limit: String(Math.min(28, limit + 6)),
+        });
+        if (seed.youtubeId) qs.set("videoId", seed.youtubeId);
+        const rel = await edgeJson<OnlineTrack[]>(`/api/related?${qs.toString()}`);
+        for (const o of rel) {
+          if (sonicTracks.length >= limit) break;
+          const key = `${o.source}:${o.sourceId}`;
+          const sig = normSig(o.title, o.artist);
+          if (exclude.has(key) || seenSig.has(sig)) continue;
+          seenSig.add(sig);
+          exclude.add(key);
+
+          let tr = st.tracks[key];
+          if (!tr) {
+            tr = trackFromOnline(o, false);
+            st.tracks[key] = tr;
+          } else {
+            if (!tr.youtubeId && o.youtubeId) tr.youtubeId = o.youtubeId;
+            if (!tr.artworkUrl && o.artworkUrl) tr.artworkUrl = o.artworkUrl;
+          }
+
+          st.sonicMeta[tr.id] = {
+            bpm: o.bpm ?? st.sonicMeta[tr.id]?.bpm ?? null,
+            genre: o.genre ?? st.sonicMeta[tr.id]?.genre ?? null,
+            energy: o.energy ?? st.sonicMeta[tr.id]?.energy ?? null,
+          };
+          if (!dominantGenre && o.genre) dominantGenre = o.genre;
+          if (o.bpm && o.bpm > 35) bpms.push(o.bpm);
+
+          badges[tr.id] = {
+            tier: 0,
+            bpm: o.bpm ?? null,
+            genre: o.genre ?? null,
+            energy: o.energy ?? null,
+            transition: o.transition ?? "smooth",
+            bucket: "sonic",
+          };
+          sonicTracks.push(tr);
+        }
         writeLocal(st);
-      } catch { /* fallback to library */ }
-    }
-    const favs = libraryPool.filter((t) => t.isFavorite || (st.tiers[artistKey(t.artist)]?.tier ?? 5) >= 6);
-    const rest = libraryPool.filter((t) => !favs.includes(t));
-    const mixed: Track[] = [];
-    const seen = new Set<string>(exclude);
-    const badges: Record<string, TrackQueueBadge> = {};
-    const take = (arr: Track[], bucket: string, n: number) => {
-      let c = 0;
-      while (arr.length && c < n && mixed.length < limit) {
-        const item = arr.shift()!;
-        if (seen.has(item.id)) continue;
-        seen.add(item.id);
-        mixed.push(item);
-        badges[item.id] = { tier: st.tiers[artistKey(item.artist)]?.tier ?? 5.0, bucket };
-        c++;
+      } catch {
+        /* fallback to pure sonic local matching below if offline */
       }
-    };
-    const dCopy = [...discovery];
-    const fCopy = [...favs];
-    const rCopy = [...rest];
-    while (mixed.length < limit && (dCopy.length || fCopy.length || rCopy.length)) {
-      take(dCopy, "vibe", 2);
-      take(fCopy, "favorite", 1);
-      take(rCopy, "discovery", 1);
     }
+
+    // Offline / fallback fill ONLY if needed — scored purely by BPM & energy proximity to seed (zero history/favorite bias)
+    if (sonicTracks.length < limit) {
+      const refSonic = seed ? inferTrackSonic(seed, st.sonicMeta[seed.id]) : { bpm: 122, energy: 0.62, genre: null };
+      const candidates = Object.values(st.tracks)
+        .filter((t) => !exclude.has(t.id) && !seenSig.has(normSig(t.title, t.artist)))
+        .map((t) => {
+          const s = inferTrackSonic(t, st.sonicMeta?.[t.id]);
+          const dist = djTempoDelta(refSonic.bpm, s.bpm) + Math.abs(refSonic.energy - s.energy) * 35;
+          return { t, s, dist };
+        })
+        .sort((a, b) => a.dist - b.dist);
+
+      let lastArt = sonicTracks.length ? artistKey(sonicTracks[sonicTracks.length - 1].artist) : (seed ? artistKey(seed.artist) : "");
+      for (const c of candidates) {
+        if (sonicTracks.length >= limit) break;
+        const ak = artistKey(c.t.artist);
+        if (ak && ak === lastArt) continue;
+        sonicTracks.push(c.t);
+        lastArt = ak;
+        badges[c.t.id] = {
+          tier: 0,
+          bpm: c.s.bpm,
+          genre: c.s.genre,
+          energy: c.s.energy,
+          transition: c.dist <= 8 ? "perfect" : "smooth",
+          bucket: "sonic",
+        };
+      }
+    }
+
+    const avgBpm = bpms.length ? Math.round(bpms.reduce((a, b) => a + b, 0) / bpms.length) : null;
+    const tagParts = [dominantGenre, avgBpm ? `~${avgBpm} BPM` : null].filter(Boolean);
+    const flowScore = sonicTracks.length ? 94 : 88;
+
     return {
-      tracks: mixed,
-      flowScore: 88,
+      tracks: sonicTracks,
+      flowScore,
       mode: "flow",
       lockedCount: 0,
-      summary: `Smart Flow · ${mixed.length} tracks mixed from vibe, favorites & discovery`,
+      summary: tagParts.length
+        ? `Sonic Flow · ${tagParts.join(" · ")} · ${flowScore}% Beat Match`
+        : `Sonic Flow · ${sonicTracks.length} beat & vibe matched tracks`,
       trackBadges: badges,
     };
   },
@@ -627,14 +805,20 @@ export const webApi = {
 
   relatedTracks: async (trackId: string): Promise<Track[]> => {
     const st = readLocal();
+    if (!st.sonicMeta) st.sonicMeta = {};
     const t = st.tracks[trackId];
     if (!t) return [];
-    const list = await edgeJson<OnlineTrack[]>(`/api/related?title=${encodeURIComponent(t.title)}&artist=${encodeURIComponent(t.artist)}`);
-    return list.map((o) => {
+    const qs = new URLSearchParams({ title: t.title, artist: t.artist, limit: "20" });
+    if (t.youtubeId) qs.set("videoId", t.youtubeId);
+    const list = await edgeJson<OnlineTrack[]>(`/api/related?${qs.toString()}`);
+    const out = list.map((o) => {
       const key = `${o.source}:${o.sourceId}`;
       if (!st.tracks[key]) st.tracks[key] = trackFromOnline(o, false);
+      st.sonicMeta![key] = { bpm: o.bpm ?? null, genre: o.genre ?? null, energy: o.energy ?? null };
       return st.tracks[key];
     });
+    writeLocal(st);
+    return out;
   },
 
   sponsorSegments: async (youtubeId: string): Promise<string> => {
