@@ -1,4 +1,4 @@
-﻿# Nyxorix — Open-Source Cross-Platform Music Player (`v0.0.1`)
+﻿# Nyxorix — Open-Source Cross-Platform Music Player (`v0.1.0`)
 
 An Aurora Midnight Glass music player for **Web (Cloudflare Pages)**, **Windows**, and **Android** built with **React 18 + TypeScript + Tailwind CSS v4 + Rust (Tauri v2)**.
 
