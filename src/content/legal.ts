@@ -14,8 +14,9 @@ NYXORIX is a cross-platform music player interface offering local library playba
 • You are responsible for safeguarding your account password and all activity under your account.
 • You may change your password or permanently delete your account and associated cloud data at any time from Account Settings.
 
-4. Third-Party Services & Intellectual Property
+4. Third-Party Services, YouTube API & Intellectual Property
 • Playback, search metadata, cover artwork, and lyrics may come from third-party platforms or user-owned local files. All trademarks, music, artwork, and lyrics remain the property of their respective copyright holders.
+• The Web Player uses the official YouTube IFrame Player API for embedded video/audio playback. By using YouTube playback features in NYXORIX, you also agree to be bound by the YouTube Terms of Service (https://www.youtube.com/t/terms).
 • You agree to use NYXORIX solely for lawful, personal, non-commercial listening and in compliance with applicable copyright laws in your jurisdiction.
 • You may not abuse, scrape, reverse-engineer, or overload NYXORIX's API endpoints or attempt to access other users' data.
 
@@ -56,7 +57,7 @@ We NEVER sell, rent, or trade your personal data to data brokers or third partie
 4. Infrastructure & Third-Party Processors
 • Cloud Authentication & Database: Supabase (PostgreSQL with Row-Level Security).
 • Web Hosting & Edge Routing: Cloudflare Pages & Pages Functions.
-• Media & Lyrics Lookup: Search queries and track titles may be transmitted to third-party music/lyrics providers (such as YouTube, Deezer, Spotify oEmbed, or LRCLIB) strictly to fulfill your request.
+• Media & Lyrics Lookup: Search queries and track titles may be transmitted to third-party music/lyrics providers (such as YouTube, Deezer, Spotify oEmbed, or LRCLIB) strictly to fulfill your request. Embedded YouTube playback on the Web Player uses YouTube API Services and is subject to the Google Privacy Policy (https://policies.google.com/privacy).
 
 5. Data Retention & Your Rights (Deletion / Export)
 • You retain full control over your data.

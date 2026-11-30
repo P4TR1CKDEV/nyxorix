@@ -111,3 +111,9 @@ input[type="range"].slim-range:hover::-webkit-slider-thumb {
 
 input[type="range"] { accent-color: #d946ef; }
 .lyric-line { transition: all 0.25s ease; }
+#nyxorix-yt-stage-inner iframe {
+  width: 100% !important;
+  height: 100% !important;
+  border: 0;
+  display: block;
+}

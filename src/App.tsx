@@ -11,6 +11,7 @@ import { FullScreenPlayer, PlayerBar } from "./components/PlayerBar";
 import { PlaylistModal } from "./components/PlaylistModal";
 import { UpdateModal } from "./components/UpdateModal";
 import { WebDownloadToast } from "./components/WebDownloadToast";
+import { YouTubeStage } from "./components/YouTubeStage";
 import { useIsMobile } from "./components/common";
 import { extractColor } from "./lib/colorExtract";
 import { isTauri } from "./lib/platform";
@@ -197,6 +198,7 @@ export default function App() {
 
       <PlayerBar />
       {mobile && <BottomNav />}
+      {!nativeDesktop && <YouTubeStage />}
       {!nativeDesktop && <WebMiniPlayerPortal />}
       {ui.fullscreen && <FullScreenPlayer />}
       {ui.importOpen && <ImportModal />}

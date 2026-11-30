@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { isTauri } from "../lib/platform";
 import type { Track } from "../types/music";
 
 export type View = "home" | "search" | "library" | "downloads" | "stats" | "settings" | "playlist" | "liked" | "mostPlayed" | "recent";
@@ -64,7 +65,8 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useUi = create<UiState>((set, get) => ({
   view: "home", param: null, back: [], forward: [],
-  rightPanel: null, fullscreen: false, miniPlayer: false, importOpen: false, importUrl: "", accountOpen: false, eqOpen: false, legalTab: null,
+  rightPanel: typeof window !== "undefined" && !isTauri() && window.innerWidth >= 900 ? "queue" : null,
+  fullscreen: false, miniPlayer: false, importOpen: false, importUrl: "", accountOpen: false, eqOpen: false, legalTab: null,
   playlistModal: null, contextMenu: null, searchQuery: "", menuTrack: null, toast: null,
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   go: (view, param = null) => {

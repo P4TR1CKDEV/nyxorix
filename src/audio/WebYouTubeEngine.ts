@@ -80,16 +80,30 @@ export class WebYouTubeEngine {
       await loadYouTubeIframeApi();
       let host = document.getElementById("spotcopy-yt-host");
       if (!host) {
+        let stage = document.getElementById("nyxorix-yt-stage-inner");
+        if (!stage) {
+          stage = document.createElement("div");
+          stage.id = "nyxorix-yt-stage-inner";
+          stage.style.cssText = "position:fixed;right:16px;bottom:96px;width:240px;height:200px;z-index:25;";
+          document.body.appendChild(stage);
+        }
         host = document.createElement("div");
         host.id = "spotcopy-yt-host";
-        host.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;top:-9999px;";
-        document.body.appendChild(host);
+        host.style.cssText = "width:100%;height:100%;";
+        stage.appendChild(host);
       }
       return new Promise<YTPlayer>((resolve) => {
         const p = new window.YT!.Player(host!, {
-          height: "1",
-          width: "1",
-          playerVars: { autoplay: 1, controls: 0, playsinline: 1, rel: 0, modestbranding: 1 },
+          height: "100%",
+          width: "100%",
+          playerVars: {
+            autoplay: 1,
+            controls: 1,
+            playsinline: 1,
+            rel: 0,
+            modestbranding: 1,
+            origin: window.location.origin,
+          },
           events: {
             onReady: () => {
               this.player = p;

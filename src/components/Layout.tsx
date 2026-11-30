@@ -7,6 +7,7 @@ import { isUrl } from "../lib/format";
 import { isTauri } from "../lib/platform";
 import { useAuth } from "../store/useAuth";
 import { useLibrary } from "../store/useLibrary";
+import { usePlayer } from "../store/usePlayer";
 import { useSettings } from "../store/useSettings";
 import { useUi, type View } from "../store/useUi";
 import { LyricsView } from "./LyricsView";
@@ -237,7 +238,9 @@ export function BottomNav() {
 
 export function RightPanel() {
   const { rightPanel, setRight } = useUi();
+  const curYtId = usePlayer((s) => s.current?.youtubeId ?? null);
   if (!rightPanel) return null;
+  const webMode = !isTauri();
   return (
     <aside className="w-[360px] shrink-0 glass-sidebar border-l border-white/[0.06] p-4 flex flex-col min-h-0">
       <div className="flex items-center justify-between mb-3 shrink-0">
@@ -253,6 +256,36 @@ export function RightPanel() {
         </div>
         <button aria-label="Close panel" onClick={() => setRight(rightPanel)} className="p-1.5 rounded-full text-white/50 hover:text-white hover:bg-white/10 transition"><X size={16} /></button>
       </div>
+
+      {/* Official YouTube IFrame Player slot on Web (matches mockup & YouTube IFrame API TOS >= 200x200) */}
+      {webMode && (
+        <div className="mb-3.5 shrink-0">
+          <div className="flex items-center justify-between px-1 mb-1.5">
+            <span className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-white/50">
+              Now Playing Video
+            </span>
+            {curYtId && (
+              <a
+                href={`https://www.youtube.com/watch?v=${encodeURIComponent(curYtId)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[10.5px] font-semibold text-white/45 hover:text-white transition"
+              >
+                YouTube ↗
+              </a>
+            )}
+          </div>
+          <div
+            id="nyxorix-yt-slot"
+            className="w-full h-[200px] rounded-2xl bg-black/50 border border-white/12 overflow-hidden relative flex items-center justify-center"
+          >
+            {!curYtId && (
+              <span className="text-xs text-white/35">Pick any song to play via YouTube</span>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="flex-1 min-h-0">{rightPanel === "lyrics" ? <LyricsView /> : <QueueView />}</div>
     </aside>
   );
