@@ -19,6 +19,7 @@ export interface EngineEvents {
   onAdvance?: () => void;
   onError?: (msg: string) => void;
   onSegmentSkipped?: (seg: Segment, from: number) => void;
+  onQualityChange?: (q: import("./WebYouTubeEngine").YtQuality) => void;
 }
 
 export class AudioEngine {
@@ -227,6 +228,8 @@ export class AudioEngine {
     g.linearRampToValueAtTime(0, now + sec);
     setTimeout(() => { this.pause(); g.cancelScheduledValues(0); g.value = v; }, sec * 1000 + 50);
   }
+
+  setVideoQuality(_q: import("./WebYouTubeEngine").YtQuality) { /* Web IFrame only */ }
 }
 
 export type PlayerEngine = AudioEngine | WebYouTubeEngine;

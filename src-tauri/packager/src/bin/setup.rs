@@ -9,7 +9,7 @@ use std::process::Command;
 
 const APP_GZ: &[u8] = include_bytes!("../../payload/app.exe.gz");
 const WV2_GZ: &[u8] = include_bytes!("../../payload/webview2.dll.gz");
-const VERSION: &str = "0.1.0";
+const VERSION: &str = "0.2.0";
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[link(name = "user32")]

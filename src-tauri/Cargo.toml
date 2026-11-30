@@ -1,6 +1,6 @@
 [package]
 name = "spotcopy"
-version = "0.1.0"
+version = "0.2.0"
 description = "SpotCopy music player"
 edition = "2021"
 

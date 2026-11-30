@@ -291,6 +291,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       void get().refreshTiers();
       const e = engine();
       e.ev = {
+        ...e.ev,
         onTime: (cur, dur) => {
           set({ position: cur, duration: dur || get().duration });
           const c = get().current;

@@ -2,7 +2,7 @@ use anyhow::{anyhow, Result};
 use regex::Regex;
 use serde_json::Value;
 
-const UA: &str = "SpotCopy/0.1.0 (https://github.com/spotcopy/spotcopy)";
+const UA: &str = "SpotCopy/0.2.0 (https://github.com/P4TR1CKDEV/nyxorix)";
 
 #[derive(Debug, Clone, Default)]
 pub struct LrcLibResult {

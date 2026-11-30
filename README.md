@@ -1,4 +1,4 @@
-﻿# Nyxorix — Open-Source Cross-Platform Music Player (`v0.1.0`)
+﻿# Nyxorix — Open-Source Cross-Platform Music Player (`v0.2.0`)
 
 An Aurora Midnight Glass music player for **Web (Cloudflare Pages)**, **Windows**, and **Android** built with **React 18 + TypeScript + Tailwind CSS v4 + Rust (Tauri v2)**.
 
@@ -34,7 +34,7 @@ npm run dev
 ```powershell
 .\scripts\build-exe.ps1
 ```
-Produces a self-contained single `Nyxorix.exe` (zero external DLLs) and `Nyxorix_0.1.0_Setup.exe` in `Nyxorix-Release\`.
+Produces a self-contained single `Nyxorix.exe` (zero external DLLs) and `Nyxorix_0.2.0_Setup.exe` in `Nyxorix-Release\`.
 
 ---
 

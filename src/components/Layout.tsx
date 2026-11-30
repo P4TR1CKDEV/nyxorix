@@ -1,8 +1,9 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  ArrowDownToLine, BarChart3, ChevronLeft, ChevronRight, Clock, Compass, Copy, Heart, Link2, ListMusic, Minus, Music, Plus, Search, Settings, Sparkles, Square, Wifi, WifiOff, X,
+  ArrowDownToLine, BarChart3, ChevronLeft, ChevronRight, Clock, Compass, Copy, Heart, Link2, ListMusic, Maximize2, Minimize2, Minus, Music, Plus, Search, Settings, Sparkles, Square, Wifi, WifiOff, X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { YT_QUALITY_OPTIONS, type YtQuality } from "../audio/WebYouTubeEngine";
 import { isUrl } from "../lib/format";
 import { isTauri } from "../lib/platform";
 import { useAuth } from "../store/useAuth";
@@ -237,7 +238,7 @@ export function BottomNav() {
 }
 
 export function RightPanel() {
-  const { rightPanel, setRight } = useUi();
+  const { rightPanel, setRight, ytMinimized, setYtMinimized, ytQuality, setYtQuality } = useUi();
   const curYtId = usePlayer((s) => s.current?.youtubeId ?? null);
   if (!rightPanel) return null;
   const webMode = !isTauri();
@@ -257,33 +258,86 @@ export function RightPanel() {
         <button aria-label="Close panel" onClick={() => setRight(rightPanel)} className="p-1.5 rounded-full text-white/50 hover:text-white hover:bg-white/10 transition"><X size={16} /></button>
       </div>
 
-      {/* Official YouTube IFrame Player slot on Web (matches mockup & YouTube IFrame API TOS >= 200x200) */}
+      {/* Official YouTube IFrame Player slot on Web (144p default, minimizable into persistent Mini-Player for YouTube ToS) */}
       {webMode && (
-        <div className="mb-3.5 shrink-0">
-          <div className="flex items-center justify-between px-1 mb-1.5">
-            <span className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-white/50">
-              Now Playing Video
-            </span>
-            {curYtId && (
-              <a
-                href={`https://www.youtube.com/watch?v=${encodeURIComponent(curYtId)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[10.5px] font-semibold text-white/45 hover:text-white transition"
+        ytMinimized ? (
+          <div className="mb-3 shrink-0 h-8 px-2.5 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-pulse shrink-0" />
+              <span className="text-[11px] font-medium text-white/65 truncate">Mini-Player active</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <select
+                aria-label="Video quality"
+                value={ytQuality}
+                onChange={(e) => setYtQuality(e.target.value as YtQuality)}
+                className="bg-white/10 hover:bg-white/15 text-[10.5px] font-semibold text-fuchsia-200 rounded-md px-1.5 py-0.5 border border-white/10 focus:outline-none cursor-pointer"
               >
-                YouTube ↗
-              </a>
-            )}
+                {YT_QUALITY_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value} className="bg-[#0e122b] text-white">
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                title="Expand video in panel"
+                onClick={() => setYtMinimized(false)}
+                className="p-1 rounded-md text-white/60 hover:text-white hover:bg-white/10 transition"
+              >
+                <Maximize2 size={12} />
+              </button>
+            </div>
           </div>
-          <div
-            id="nyxorix-yt-slot"
-            className="w-full h-[200px] rounded-2xl bg-black/50 border border-white/12 overflow-hidden relative flex items-center justify-center"
-          >
-            {!curYtId && (
-              <span className="text-xs text-white/35">Pick any song to play via YouTube</span>
-            )}
+        ) : (
+          <div className="mb-3.5 shrink-0">
+            <div className="flex items-center justify-between px-1 mb-1.5 gap-2">
+              <span className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-white/50 truncate">
+                Now Playing Video
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <select
+                  aria-label="Video quality"
+                  value={ytQuality}
+                  onChange={(e) => setYtQuality(e.target.value as YtQuality)}
+                  className="bg-white/[0.08] hover:bg-white/[0.14] text-[10.5px] font-semibold text-fuchsia-200 rounded-md px-1.5 py-0.5 border border-white/10 focus:outline-none cursor-pointer"
+                >
+                  {YT_QUALITY_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value} className="bg-[#0e122b] text-white">
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                {curYtId && (
+                  <a
+                    href={`https://www.youtube.com/watch?v=${encodeURIComponent(curYtId)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[10.5px] font-semibold text-white/45 hover:text-white transition"
+                  >
+                    YouTube ↗
+                  </a>
+                )}
+                <button
+                  type="button"
+                  title="Minimize to floating Mini-Player"
+                  onClick={() => setYtMinimized(true)}
+                  className="p-1 rounded-md text-white/50 hover:text-white hover:bg-white/10 transition"
+                >
+                  <Minimize2 size={12} />
+                </button>
+              </div>
+            </div>
+            <div
+              id="nyxorix-yt-slot"
+              className="w-full h-[200px] rounded-2xl bg-black/50 border border-white/12 overflow-hidden relative flex items-center justify-center"
+            >
+              {!curYtId && (
+                <span className="text-xs text-white/35">Pick any song to play via YouTube (144p default)</span>
+              )}
+            </div>
           </div>
-        </div>
+        )
       )}
 
       <div className="flex-1 min-h-0">{rightPanel === "lyrics" ? <LyricsView /> : <QueueView />}</div>

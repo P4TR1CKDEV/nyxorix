@@ -485,8 +485,15 @@ export function SettingsView() {
       {/* Updates, Legal & Credits */}
       <div className={section}>
         <h2 className="font-bold text-sm uppercase tracking-wider text-white/75 mb-2">About Nyxorix</h2>
-        <p className="text-sm text-white/75">Version v{APP_VERSION}</p>
-        <p className="text-xs text-white/50 mt-1">© 2026 Nyxorix · Made with love by P4TR1CK</p>
+        <p className="text-sm text-white/75 font-semibold">Version v{APP_VERSION}</p>
+        <p className="text-xs text-white/50 mt-0.5">© 2026 Nyxorix · Made with love by P4TR1CK</p>
+        <div className="mt-3 rounded-xl bg-white/[0.03] border border-white/[0.07] p-3 text-xs text-white/70 space-y-1 leading-relaxed">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-fuchsia-300/90 mb-1">What's New in v{APP_VERSION}</div>
+          <p>• <strong className="text-white/90">YouTube ToS Compliance:</strong> Official visible Now Playing Video stage (&ge; 200×200) &amp; Terms disclosures so Web playback respects YouTube Terms of Service.</p>
+          <p>• <strong className="text-white/90">144p Default Quality Switcher:</strong> Streams default automatically to 144p to save bandwidth and can be changed anytime (144p–720p / Auto).</p>
+          <p>• <strong className="text-white/90">Minimizable Persistent Mini-Player:</strong> Minimize the side-panel video while keeping the compact draggable Mini-Player active.</p>
+          <p>• <strong className="text-white/90">Spotify-Style Queue:</strong> Drag-and-drop track ordering &amp; Recently Played history tab.</p>
+        </div>
         <div className="flex flex-wrap items-center gap-2 mt-3">
           {native && (
             <Button variant="ghost" onClick={async () => {

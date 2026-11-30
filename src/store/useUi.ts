@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { getEngine } from "../audio/AudioEngine";
+import type { YtQuality } from "../audio/WebYouTubeEngine";
 import { isTauri } from "../lib/platform";
 import type { Track } from "../types/music";
 
@@ -33,6 +35,8 @@ interface UiState {
   rightPanel: RightPanel;
   fullscreen: boolean;
   miniPlayer: boolean;
+  ytMinimized: boolean;
+  ytQuality: YtQuality;
   importOpen: boolean;
   importUrl: string;
   accountOpen: boolean;
@@ -50,6 +54,8 @@ interface UiState {
   setRight: (p: RightPanel) => void;
   setFullscreen: (b: boolean) => void;
   setMiniPlayer: (b: boolean) => void;
+  setYtMinimized: (b: boolean) => void;
+  setYtQuality: (q: YtQuality) => void;
   openContextMenu: (m: ContextMenuState) => void;
   closeContextMenu: () => void;
   openLegal: (tab: LegalTab) => void;
@@ -66,7 +72,7 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 export const useUi = create<UiState>((set, get) => ({
   view: "home", param: null, back: [], forward: [],
   rightPanel: typeof window !== "undefined" && !isTauri() && window.innerWidth >= 900 ? "queue" : null,
-  fullscreen: false, miniPlayer: false, importOpen: false, importUrl: "", accountOpen: false, eqOpen: false, legalTab: null,
+  fullscreen: false, miniPlayer: false, ytMinimized: false, ytQuality: "tiny", importOpen: false, importUrl: "", accountOpen: false, eqOpen: false, legalTab: null,
   playlistModal: null, contextMenu: null, searchQuery: "", menuTrack: null, toast: null,
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   go: (view, param = null) => {
@@ -86,6 +92,11 @@ export const useUi = create<UiState>((set, get) => ({
   setRight: (rightPanel) => set({ rightPanel: get().rightPanel === rightPanel ? null : rightPanel }),
   setFullscreen: (fullscreen) => set({ fullscreen }),
   setMiniPlayer: (miniPlayer) => set({ miniPlayer }),
+  setYtMinimized: (ytMinimized) => set({ ytMinimized }),
+  setYtQuality: (ytQuality) => {
+    set({ ytQuality });
+    if (!isTauri()) getEngine().setVideoQuality(ytQuality);
+  },
   openContextMenu: (contextMenu) => set({ contextMenu }),
   closeContextMenu: () => set({ contextMenu: null }),
   openLegal: (legalTab) => set({ legalTab }),

@@ -1,9 +1,22 @@
 import type { Segment } from "../types/music";
 import type { EngineEvents } from "./AudioEngine";
 
+export type YtQuality = "tiny" | "small" | "medium" | "large" | "hd720" | "default";
+
+export const YT_QUALITY_OPTIONS: { value: YtQuality; label: string }[] = [
+  { value: "tiny", label: "144p" },
+  { value: "small", label: "240p" },
+  { value: "medium", label: "360p" },
+  { value: "large", label: "480p" },
+  { value: "hd720", label: "720p" },
+  { value: "default", label: "Auto" },
+];
+
+const QUALITY_ORDER: YtQuality[] = ["tiny", "small", "medium", "large", "hd720"];
+
 interface YTPlayer {
-  loadVideoById(videoId: string): void;
-  cueVideoById(videoId: string): void;
+  loadVideoById(videoIdOrOpts: string | { videoId: string; suggestedQuality?: string }): void;
+  cueVideoById(videoIdOrOpts: string | { videoId: string; suggestedQuality?: string }): void;
   playVideo(): void;
   pauseVideo(): void;
   seekTo(seconds: number, allowSeekAhead?: boolean): void;
@@ -11,6 +24,10 @@ interface YTPlayer {
   getCurrentTime(): number;
   getDuration(): number;
   getPlayerState(): number;
+  setPlaybackQuality?(suggestedQuality: string): void;
+  setPlaybackQualityRange?(minQuality: string, maxQuality: string): void;
+  getAvailableQualityLevels?(): string[];
+  getPlaybackQuality?(): string;
 }
 
 declare global {
@@ -25,6 +42,7 @@ declare global {
           events?: {
             onReady?: () => void;
             onStateChange?: (e: { data: number }) => void;
+            onPlaybackQualityChange?: (e: { data: string }) => void;
             onError?: (e: { data: number }) => void;
           };
         }
@@ -68,10 +86,43 @@ export class WebYouTubeEngine {
   private suppressUntil = 0;
   private volume = 1;
   private _paused = true;
+  private preferredQuality: YtQuality = "tiny"; // Always 144p by default unless user changes it
+  private enforceQualityUntil = 0;
 
   get currentTime() { return this.player?.getCurrentTime?.() ?? 0; }
   get duration() { return this.player?.getDuration?.() ?? 0; }
   get paused() { return this._paused; }
+
+  private applyQuality(p: YTPlayer | null = this.player) {
+    if (!p) return;
+    try {
+      if (this.preferredQuality === "default") {
+        p.setPlaybackQualityRange?.("tiny", "highres");
+        p.setPlaybackQuality?.("default");
+        return;
+      }
+      let target: string = this.preferredQuality;
+      const avail = p.getAvailableQualityLevels?.() ?? [];
+      if (avail.length > 0 && !avail.includes(target)) {
+        const wantIdx = QUALITY_ORDER.indexOf(this.preferredQuality);
+        // Prefer closest available low resolution if exact 144p isn't encoded on a specific upload
+        const candidate =
+          QUALITY_ORDER.slice(wantIdx + 1).find((q) => avail.includes(q)) ??
+          QUALITY_ORDER.slice(0, wantIdx).reverse().find((q) => avail.includes(q));
+        if (candidate) target = candidate;
+      }
+      p.setPlaybackQualityRange?.(target, target);
+      p.setPlaybackQuality?.(target);
+    } catch {
+      /* ignore cross-frame timing errors */
+    }
+  }
+
+  setVideoQuality(q: YtQuality) {
+    this.preferredQuality = q;
+    this.enforceQualityUntil = Date.now() + 3000;
+    this.applyQuality();
+  }
 
   private ensurePlayer(): Promise<YTPlayer> {
     if (this.player) return Promise.resolve(this.player);
@@ -84,7 +135,7 @@ export class WebYouTubeEngine {
         if (!stage) {
           stage = document.createElement("div");
           stage.id = "nyxorix-yt-stage-inner";
-          stage.style.cssText = "position:fixed;right:16px;bottom:96px;width:240px;height:200px;z-index:25;";
+          stage.style.cssText = "position:fixed;right:16px;bottom:96px;width:200px;height:200px;z-index:25;";
           document.body.appendChild(stage);
         }
         host = document.createElement("div");
@@ -102,20 +153,45 @@ export class WebYouTubeEngine {
             playsinline: 1,
             rel: 0,
             modestbranding: 1,
+            vq: "tiny",
             origin: window.location.origin,
           },
           events: {
             onReady: () => {
               this.player = p;
               p.setVolume(Math.round(this.volume * 100));
+              this.applyQuality(p);
               this.startTicker();
               resolve(p);
             },
             onStateChange: (e) => {
-              // 1 = PLAYING, 2 = PAUSED, 0 = ENDED
-              if (e.data === 1) { this._paused = false; this.ev.onPlayState?.(true); }
-              else if (e.data === 2) { this._paused = true; this.ev.onPlayState?.(false); }
-              else if (e.data === 0) { this._paused = true; this.ev.onEnded?.(); }
+              // -1 = UNSTARTED, 3 = BUFFERING, 1 = PLAYING, 2 = PAUSED, 0 = ENDED, 5 = CUED
+              if (e.data === -1 || e.data === 3 || e.data === 5) {
+                this.applyQuality(p);
+              } else if (e.data === 1) {
+                this._paused = false;
+                if (Date.now() < this.enforceQualityUntil) this.applyQuality(p);
+                this.ev.onPlayState?.(true);
+              } else if (e.data === 2) {
+                this._paused = true;
+                this.ev.onPlayState?.(false);
+              } else if (e.data === 0) {
+                this._paused = true;
+                this.ev.onEnded?.();
+              }
+            },
+            onPlaybackQualityChange: (e) => {
+              const incoming = e.data;
+              if (Date.now() < this.enforceQualityUntil && this.preferredQuality !== "default" && incoming !== this.preferredQuality) {
+                this.applyQuality(p);
+                return;
+              }
+              // User changed quality manually inside YouTube's gear menu — honor their selection
+              const valid = YT_QUALITY_OPTIONS.find((o) => o.value === incoming)?.value;
+              if (valid && Date.now() >= this.enforceQualityUntil) {
+                this.preferredQuality = valid;
+                this.ev.onQualityChange?.(valid);
+              }
             },
             onError: (e) => {
               this._paused = true;
@@ -154,10 +230,15 @@ export class WebYouTubeEngine {
       return;
     }
     this.segments = [];
+    this.enforceQualityUntil = Date.now() + 3500;
     const p = await this.ensurePlayer();
     p.setVolume(Math.round(this.volume * 100));
-    if (autoplay) p.loadVideoById(videoId);
-    else p.cueVideoById(videoId);
+    const suggestedQuality = this.preferredQuality;
+    if (autoplay) p.loadVideoById({ videoId, suggestedQuality });
+    else p.cueVideoById({ videoId, suggestedQuality });
+    this.applyQuality(p);
+    setTimeout(() => this.applyQuality(p), 350);
+    setTimeout(() => this.applyQuality(p), 1200);
   }
 
   preloadNext(_url: string | null) { /* not supported by single YT IFrame */ }

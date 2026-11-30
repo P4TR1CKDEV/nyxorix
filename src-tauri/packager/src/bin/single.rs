@@ -8,7 +8,7 @@ use std::process::Command;
 
 const APP_GZ: &[u8] = include_bytes!("../../payload/app.exe.gz");
 const WV2_GZ: &[u8] = include_bytes!("../../payload/webview2.dll.gz");
-const STAMP: &str = "0.1.0";
+const STAMP: &str = "0.2.0";
 
 fn gunzip(data: &[u8]) -> std::io::Result<Vec<u8>> {
     let mut d = GzDecoder::new(data);

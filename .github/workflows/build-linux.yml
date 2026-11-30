@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "GitHub Release tag to attach Linux packages to"
         required: true
-        default: "v0.1.0"
+        default: "v0.2.0"
   push:
     tags:
       - "v*"
@@ -68,8 +68,8 @@ jobs:
           DEB=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' | head -n 1)
           echo "Found AppImage: $APPIMG"
           echo "Found Deb: $DEB"
-          cp "$APPIMG" linux-release/Nyxorix_0.1.0_amd64.AppImage
-          cp "$DEB" linux-release/Nyxorix_0.1.0_amd64.deb
+          cp "$APPIMG" linux-release/Nyxorix_0.2.0_amd64.AppImage
+          cp "$DEB" linux-release/Nyxorix_0.2.0_amd64.deb
           ls -lh linux-release/
 
       - name: Upload build artifacts
@@ -85,8 +85,8 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
-              "linux-release/Nyxorix_0.1.0_amd64.AppImage#Nyxorix_0.1.0_amd64.AppImage (Linux Universal)" \
-              "linux-release/Nyxorix_0.1.0_amd64.deb#Nyxorix_0.1.0_amd64.deb (Debian / Ubuntu)" \
+              "linux-release/Nyxorix_0.2.0_amd64.AppImage#Nyxorix_0.2.0_amd64.AppImage (Linux Universal)" \
+              "linux-release/Nyxorix_0.2.0_amd64.deb#Nyxorix_0.2.0_amd64.deb (Debian / Ubuntu)" \
               --clobber
           else
             echo "Release $TAG does not exist yet; skipping release upload."

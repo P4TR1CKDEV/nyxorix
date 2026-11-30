@@ -1,6 +1,6 @@
-# Builds:
+﻿# Builds:
 #   1. Nyxorix-Release\Nyxorix.exe          (ALL-IN-ONE single portable .exe — ZERO external DLLs, ZERO embedded secrets!)
-#   2. Nyxorix-Release\Nyxorix_0.1.0_Setup.exe (Full Windows Setup installer with shortcuts, Add/Remove Programs & auto-upgrade!)
+#   2. Nyxorix-Release\Nyxorix_0.2.0_Setup.exe (Full Windows Setup installer with shortcuts, Add/Remove Programs & auto-upgrade!)
 param([switch]$DebugBuild)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -60,7 +60,7 @@ try {
   New-Item -ItemType Directory -Force -Path $relDir | Out-Null
 
   $singleDest = Join-Path $relDir "Nyxorix.exe"
-  $setupDest  = Join-Path $relDir "Nyxorix_0.1.0_Setup.exe"
+  $setupDest  = Join-Path $relDir "Nyxorix_0.2.0_Setup.exe"
   Copy-Item "src-tauri\packager\target\release\nyxorix-single.exe" $singleDest -Force
   Copy-Item "src-tauri\packager\target\release\nyxorix-setup.exe" $setupDest -Force
 
