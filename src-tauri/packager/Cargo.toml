@@ -1,0 +1,15 @@
+[package]
+name = "nyxorix-packager"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "nyxorix-single"
+path = "src/bin/single.rs"
+
+[[bin]]
+name = "nyxorix-setup"
+path = "src/bin/setup.rs"
+
+[dependencies]
+flate2 = "1"

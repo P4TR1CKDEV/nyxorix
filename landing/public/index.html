@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#070917" />
+  <meta name="description" content="Nyxorix — Next-generation Aurora Midnight Glass music player for Windows, Android, and Web with synced lyrics, adaptive smart queues, and multi-device control." />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <title>Nyxorix — Music Without Limits</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:#070917;color:#f4f6ff;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;
+      background-image:radial-gradient(55% 60% at 12% 85%,rgba(30,82,224,.32),transparent 70%),radial-gradient(50% 60% at 92% 20%,rgba(218,28,92,.3),transparent 70%)}
+    header{max-width:1120px;margin:0 auto;padding:24px 24px;display:flex;align-items:center;justify-content:space-between}
+    .brand{display:flex;align-items:center;gap:12px;font-weight:800;font-size:20px;letter-spacing:-.02em;text-decoration:none;color:#fff}
+    .brand img{width:38px;height:38px;border-radius:10px}
+    nav{display:flex;align-items:center;gap:20px}
+    nav a{color:rgba(255,255,255,.72);text-decoration:none;font-size:14px;font-weight:600}
+    nav a:hover{color:#fff}
+    .btn{display:inline-flex;align-items:center;gap:8px;padding:12px 24px;border-radius:999px;font-weight:700;font-size:14px;text-decoration:none;transition:.15s}
+    .btn-primary{background:linear-gradient(135deg,#6366f1,#d946ef,#f43f5e);color:#fff;box-shadow:0 12px 32px rgba(217,70,239,.3)}
+    .btn-primary:hover{filter:brightness(1.1);transform:translateY(-1px)}
+    .btn-ghost{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff}
+    .btn-ghost:hover{background:rgba(255,255,255,.15)}
+    .hero{max-width:960px;margin:56px auto 40px;padding:0 24px;text-align:center}
+    .pill{display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(217,70,239,.16);border:1px solid rgba(217,70,239,.35);color:#f0abfc;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-bottom:20px}
+    h1{font-size:clamp(38px,6vw,64px);line-height:1.05;margin:0 0 18px;letter-spacing:-.03em;background:linear-gradient(135deg,#fff 35%,#e879f9 75%,#38bdf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+    .sub{font-size:18px;color:rgba(244,246,255,.68);max-width:640px;margin:0 auto 32px;line-height:1.6}
+    .cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+    .grid{max-width:1080px;margin:56px auto;padding:0 24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+    .card{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);backdrop-filter:blur(16px);border-radius:20px;padding:24px}
+    .card h3{margin:0 0 8px;font-size:17px} .card p{margin:0;color:rgba(255,255,255,.6);font-size:14px;line-height:1.6}
+    footer{max-width:1080px;margin:64px auto 0;padding:28px 24px 48px;border-top:1px solid rgba(255,255,255,.08);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:13px;color:rgba(255,255,255,.45)}
+    footer a{color:rgba(255,255,255,.6);text-decoration:none} footer a:hover{color:#fff}
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/icon-512.png" alt="Nyxorix" />Nyxorix</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#download">Download</a>
+      <a class="btn btn-primary" style="padding:9px 18px;font-size:13px" href="https://player.your-domain.com">Open Web Player</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div class="pill">Windows · Android · Web Player</div>
+    <h1>Music shaped around your flow.</h1>
+    <p class="sub">Nyxorix is an Aurora Midnight Glass music player with auto-adaptive queues, synced lyrics, a pop-out Always-On-Top Mini-Player, and seamless multi-device cloud sync.</p>
+    <div class="cta" id="download">
+      <a class="btn btn-primary" href="https://player.your-domain.com">Launch Web Player</a>
+      <a class="btn btn-ghost" href="https://player.your-domain.com/updates/Nyxorix_Setup.exe">Download for Windows</a>
+    </div>
+  </section>
+
+  <section class="grid" id="features">
+    <div class="card"><h3>Auto-Adaptive Queue</h3><p>Pick any song and Nyxorix automatically crafts a harmonic, taste-aware queue that learns silently from your listens and skips.</p></div>
+    <div class="card"><h3>Pop-Out Mini-Player</h3><p>Detach a borderless, freely resizable square or strip player that floats cleanly on top of every other app on your desktop.</p></div>
+    <div class="card"><h3>Multi-Device Control</h3><p>See what your other devices are playing in real time — pause, skip, send a track, or take over playback with one click.</p></div>
+    <div class="card"><h3>Synced Lyrics &amp; Offline Mode</h3><p>Real-time timed lyrics, 10-band EQ, crossfade, and local library downloads on Windows &amp; Android with full cloud sync.</p></div>
+  </section>
+
+  <footer>
+    <div>© 2026 Nyxorix · Made with love by <strong>P4TR1CK</strong></div>
+    <div style="display:flex;gap:16px">
+      <a href="https://player.your-domain.com/legal/terms.html">Terms of Service</a>
+      <a href="https://player.your-domain.com/legal/privacy.html">Privacy Policy</a>
+      <a href="https://player.your-domain.com">Web Player</a>
+    </div>
+  </footer>
+</body>
+</html>

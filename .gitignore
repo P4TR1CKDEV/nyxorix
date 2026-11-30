@@ -1,0 +1,14 @@
+/target
+/gen/schemas
+node_modules
+dist
+.env
+.env.local
+.env.production
+Nyxorix-App
+Nyxorix-Release
+SpotCopy-App
+onlinemusicplayer_v0.0.1
+src-tauri/packager/payload
+src-tauri/packager/target
+public/updates/*.exe
