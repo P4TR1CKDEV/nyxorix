@@ -10,6 +10,7 @@ import { useLibrary } from "../store/useLibrary";
 import { useSettings } from "../store/useSettings";
 import { useUi, type View } from "../store/useUi";
 import { LyricsView } from "./LyricsView";
+import { PwaInstallButton } from "./PwaInstallButton";
 import { QueueView } from "./QueueView";
 import { useIsMobile } from "./common";
 
@@ -184,6 +185,9 @@ export function TopBar() {
 
       {/* Drag spacer */}
       <div className="flex-1 h-full" data-tauri-drag-region />
+
+      {/* One-click Installable PWA button on Web */}
+      <PwaInstallButton />
 
       {/* Online/Offline toggle */}
       <button onClick={() => set({ offlineMode: !offlineMode })}

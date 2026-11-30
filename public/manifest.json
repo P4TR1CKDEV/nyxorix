@@ -1,13 +1,20 @@
 {
+  "id": "/",
   "name": "Nyxorix",
   "short_name": "Nyxorix",
-  "description": "Aurora Midnight Glass cross-platform music player with synced lyrics and adaptive queues.",
+  "description": "Aurora Midnight Glass cross-platform music player with synced lyrics, adaptive smart queues, MP3/ZIP exports, and multi-device control.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
   "background_color": "#070917",
   "theme_color": "#070917",
+  "categories": ["music", "entertainment"],
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
