@@ -178,36 +178,64 @@ async function fetchCoverArt(coverUrl: string | null | undefined, signal?: Abort
   }
 }
 
+async function fetchSegmentsDirect(
+  urls: string[],
+  onProgress: (ratio: number) => void,
+  signal?: AbortSignal
+): Promise<Uint8Array> {
+  const results: Uint8Array[] = new Array(urls.length);
+  let completed = 0;
+  let nextIdx = 0;
+  const concurrency = Math.min(4, urls.length);
+
+  const worker = async () => {
+    while (true) {
+      if (signal?.aborted) throw new DOMException("Download cancelled", "AbortError");
+      const i = nextIdx++;
+      if (i >= urls.length) return;
+      const r = await fetch(urls[i], { signal });
+      if (!r.ok) throw new Error(`Audio segment failed (${r.status})`);
+      const buf = new Uint8Array(await r.arrayBuffer());
+      results[i] = buf;
+      completed++;
+      onProgress(completed / urls.length);
+    }
+  };
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  return concatChunks(results);
+}
+
 async function fetchStreamBytes(
   videoId: string,
+  meta: { title: string; artist: string; durationMs: number },
   onProgress: (ratio: number) => void,
   signal?: AbortSignal
 ): Promise<{ bytes: Uint8Array; contentType: string }> {
   const primary = apiBaseUrl();
   const fallback = FALLBACK_PORTAL.replace(/\/+$/, "");
   const useFallback = Boolean(fallback && !fallback.includes("your-app.pages.dev") && fallback !== window.location.origin);
-  // Rotate across primary origin & fallback Pages edge (different Cloudflare egress IP pools)
-  // so an individual YouTube-flagged datacenter IP never breaks a download.
   const endpoints = useFallback
     ? [
-        `${primary}/api/audio`,
-        `${fallback}/api/audio`,
-        `${primary}/api/audio`,
-        `${fallback}/api/audio`,
-        `${primary}/api/audio`,
-        `${fallback}/api/audio`,
+        { base: `${primary}/api/audio`, ytOnly: true },
+        { base: `${fallback}/api/audio`, ytOnly: false },
+        { base: `${primary}/api/audio`, ytOnly: false },
       ]
     : [
-        `${primary}/api/audio`,
-        `${primary}/api/audio`,
-        `${primary}/api/audio`,
-        `${primary}/api/audio`,
+        { base: `${primary}/api/audio`, ytOnly: true },
+        { base: `${primary}/api/audio`, ytOnly: false },
       ];
+
+  const qs = new URLSearchParams({ videoId });
+  if (meta.title) qs.set("title", meta.title);
+  if (meta.artist) qs.set("artist", meta.artist);
+  if (meta.durationMs > 0) qs.set("durationMs", String(Math.round(meta.durationMs)));
 
   let lastErr = "Audio stream unavailable right now — please try again.";
   for (let attempt = 0; attempt < endpoints.length; attempt++) {
     if (signal?.aborted) throw new DOMException("Download cancelled", "AbortError");
-    const url = `${endpoints[attempt]}?videoId=${encodeURIComponent(videoId)}&try=${attempt}&t=${Date.now()}`;
+    const ep = endpoints[attempt];
+    const url = `${ep.base}?${qs.toString()}${ep.ytOnly ? "&ytOnly=1" : ""}&try=${attempt}&t=${Date.now()}`;
     let r: Response;
     try {
       r = await fetch(url, { signal, cache: "no-store" });
@@ -217,15 +245,15 @@ async function fetchStreamBytes(
       continue;
     }
 
+    const contentType = r.headers.get("content-type") || "audio/mp4";
+
     if (!r.ok) {
-      const ctErr = r.headers.get("content-type") || "";
-      if (ctErr.includes("application/json")) {
+      if (contentType.includes("application/json")) {
         const j = await r.json().catch(() => null) as { error?: string } | null;
         if (j?.error) lastErr = j.error;
       } else {
         lastErr = `Audio stream temporarily busy (${r.status})`;
       }
-      // Retry on 5xx / 429 (egress IP bot-check or transient gateway); fail fast on 400
       if (r.status >= 500 || r.status === 429) {
         await new Promise((res) => setTimeout(res, 250));
         continue;
@@ -233,11 +261,38 @@ async function fetchStreamBytes(
       throw new Error(lastErr);
     }
 
-    const contentType = r.headers.get("content-type") || "audio/mp4";
-    if (contentType.includes("text/html") || contentType.includes("application/json")) {
+    // Tier 2 JSON segment plan (SoundCloud CORS-enabled CDN segments)
+    if (contentType.includes("application/json")) {
+      const plan = await r.json().catch(() => null) as {
+        mode?: string;
+        contentType?: string;
+        urls?: string[];
+        error?: string;
+      } | null;
+      if (plan?.mode === "segments" && Array.isArray(plan.urls) && plan.urls.length > 0) {
+        try {
+          const bytes = await fetchSegmentsDirect(plan.urls, onProgress, signal);
+          if (bytes.byteLength >= 1024) {
+            onProgress(1);
+            return { bytes, contentType: plan.contentType || "audio/mp4" };
+          }
+          lastErr = "Empty segmented audio stream";
+        } catch (err) {
+          if ((err as { name?: string })?.name === "AbortError") throw err;
+          lastErr = err instanceof Error ? err.message : String(err);
+        }
+        continue;
+      }
+      lastErr = plan?.error || "Upstream returned invalid audio plan";
+      continue;
+    }
+
+    if (contentType.includes("text/html")) {
       lastErr = "Upstream returned non-audio response";
       continue;
     }
+
+    // Tier 1 direct audio stream
     const total = Number(r.headers.get("content-length") || 0);
     if (!r.body) {
       const buf = new Uint8Array(await r.arrayBuffer());
@@ -301,6 +356,7 @@ export async function convertTrackToMp3(
   const [stream, cover] = await Promise.all([
     fetchStreamBytes(
       videoId,
+      { title: track.title, artist: track.artist, durationMs: track.durationMs || 0 },
       (ratio) => onProgress?.({ phase: "downloading", progress: 0.02 + ratio * 0.43 }),
       signal
     ),
