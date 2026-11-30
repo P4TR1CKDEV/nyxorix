@@ -53,6 +53,12 @@ interface PlayerState {
   removeFromQueue: (i: number) => void;
   moveUserQueue: (from: number, to: number) => void;
   clearUserQueue: () => void;
+  playFromUserQueue: (i: number) => Promise<void>;
+  jumpToContextIndex: (idx: number) => Promise<void>;
+  moveUpcomingContext: (fromOffset: number, toOffset: number) => void;
+  removeUpcomingContext: (offset: number) => void;
+  playFromRadioQueue: (i: number) => Promise<void>;
+  removeFromRadioQueue: (i: number) => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   setSleep: (m: SleepMode) => void;
@@ -508,6 +514,77 @@ export const usePlayer = create<PlayerState>((set, get) => {
       schedulePreload();
     },
     clearUserQueue: () => { set({ userQueue: [] }); schedulePreload(); },
+
+    playFromUserQueue: async (i) => {
+      const s = get();
+      const target = s.userQueue[i];
+      if (!target) return;
+      if (offline() && !target.localPath) { set({ error: "Offline mode: this track is not downloaded" }); return; }
+      emitBehaviorSignal(true);
+      const hist = s.current ? [...s.history, s.current].slice(-50) : s.history;
+      const nextQueue = s.userQueue.filter((_, k) => k !== i);
+      set({ userQueue: nextQueue, history: hist });
+      await start(target, true);
+    },
+
+    jumpToContextIndex: async (idx) => {
+      const s = get();
+      const target = s.context[idx];
+      if (!target) return;
+      if (offline() && !target.localPath) { set({ error: "Offline mode: this track is not downloaded" }); return; }
+      emitBehaviorSignal(true);
+      const hist = s.current ? [...s.history, s.current].slice(-50) : s.history;
+      set({ contextIdx: idx, history: hist });
+      await start(target, true);
+    },
+
+    moveUpcomingContext: (fromOffset, toOffset) => {
+      const s = get();
+      const base = s.contextIdx + 1;
+      const upcoming = s.context.slice(base);
+      if (fromOffset < 0 || toOffset < 0 || fromOffset >= upcoming.length || toOffset >= upcoming.length || fromOffset === toOffset) return;
+      const [moved] = upcoming.splice(fromOffset, 1);
+      upcoming.splice(toOffset, 0, moved);
+      // Lock through the target slot so background adaptive passes respect manual user drags
+      const nextLock = Math.max(s.lockedCount, toOffset + 1);
+      set({
+        context: [...s.context.slice(0, base), ...upcoming],
+        lockedCount: Math.min(nextLock, 12),
+      });
+      schedulePreload();
+    },
+
+    removeUpcomingContext: (offset) => {
+      const s = get();
+      const idx = s.contextIdx + 1 + offset;
+      if (idx <= s.contextIdx || idx >= s.context.length) return;
+      const nextCtx = s.context.filter((_, k) => k !== idx);
+      set({ context: nextCtx });
+      schedulePreload();
+      void ensureRadio();
+    },
+
+    playFromRadioQueue: async (i) => {
+      const s = get();
+      const target = s.radioQueue[i];
+      if (!target) return;
+      emitBehaviorSignal(true);
+      const hist = s.current ? [...s.history, s.current].slice(-50) : s.history;
+      const nextRadio = s.radioQueue.slice(i + 1);
+      set({
+        context: [...s.context, target],
+        contextIdx: s.context.length,
+        radioQueue: nextRadio,
+        history: hist,
+      });
+      await start(target, true);
+    },
+
+    removeFromRadioQueue: (i) => {
+      set({ radioQueue: get().radioQueue.filter((_, k) => k !== i) });
+      schedulePreload();
+      void ensureRadio();
+    },
 
     toggleShuffle: () => {
       const s = get();
