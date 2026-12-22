@@ -135,7 +135,7 @@ export class WebYouTubeEngine {
         if (!stage) {
           stage = document.createElement("div");
           stage.id = "nyxorix-yt-stage-inner";
-          stage.style.cssText = "position:fixed;right:16px;bottom:96px;width:200px;height:200px;z-index:25;";
+          stage.style.cssText = "position:fixed;left:-9999px;top:0;width:200px;height:200px;visibility:hidden;pointer-events:none;";
           document.body.appendChild(stage);
         }
         host = document.createElement("div");
